@@ -266,6 +266,36 @@ def _parse_sort_date(text: str):
     return pd.NaT
 
 
+def _sort_rows_by_delivery_date_and_period(
+    rows: list[dict[str, Any]],
+    warnings: list[str],
+) -> None:
+    for row in rows:
+        row["_sort_date"] = _parse_sort_date(row["Delivery date"])
+        try:
+            row["_sort_period"] = float(str(row["Delivery period"]).strip())
+        except (TypeError, ValueError):
+            row["_sort_period"] = float("nan")
+        if pd.isna(row["_sort_date"]):
+            warnings.append(
+                f"{row['_source_file']} baris {row['_source_row']}: "
+                "Delivery date tidak valid; baris dipertahankan dan diurutkan paling akhir."
+            )
+        if pd.isna(row["_sort_period"]):
+            warnings.append(
+                f"{row['_source_file']} baris {row['_source_row']}: "
+                "Delivery period bukan angka; nilai dipertahankan."
+            )
+    rows.sort(
+        key=lambda row: (
+            pd.isna(row["_sort_date"]),
+            row["_sort_date"] if not pd.isna(row["_sort_date"]) else pd.Timestamp.max,
+            pd.isna(row["_sort_period"]),
+            row["_sort_period"] if not pd.isna(row["_sort_period"]) else float("inf"),
+        )
+    )
+
+
 def build_fss(files: list[tuple[str, bytes]], release_date: str) -> tuple[bytes, dict[str, Any]]:
     """Build an .xlsx workbook from uploaded (filename, bytes) pairs.
 
@@ -312,24 +342,14 @@ def build_fss(files: list[tuple[str, bytes]], release_date: str) -> tuple[bytes,
             row["Delivery period"] = "1"
             filled_forecast += 1
 
-    # Stable sort Firm by Delivery date then numeric Delivery period, ascending (legacy default).
-    for row in firm_rows:
-        row["_sort_date"] = _parse_sort_date(row["Delivery date"])
-        try:
-            row["_sort_period"] = float(str(row["Delivery period"]).strip())
-        except (TypeError, ValueError):
-            row["_sort_period"] = float("nan")
-        if pd.isna(row["_sort_date"]):
-            warnings.append(f"{row['_source_file']} baris {row['_source_row']}: Delivery date tidak valid; baris dipertahankan dan diurutkan paling akhir.")
-        if pd.isna(row["_sort_period"]):
-            warnings.append(f"{row['_source_file']} baris {row['_source_row']}: Delivery period bukan angka; nilai dipertahankan.")
-    firm_rows.sort(key=lambda r: (pd.isna(r["_sort_date"]), r["_sort_date"] if not pd.isna(r["_sort_date"]) else pd.Timestamp.max,
-                                  pd.isna(r["_sort_period"]), r["_sort_period"] if not pd.isna(r["_sort_period"]) else float("inf")))
+    # Keep Firm and Forecast blocks separate, sorting each by date then numeric period.
+    _sort_rows_by_delivery_date_and_period(firm_rows, warnings)
 
     # Legacy default removes Forecast rows only when the Firm column is exactly '*'.
     before_forecast = len(forecast_rows)
     removed_rows = [r for r in forecast_rows if str(r["Firm"]).strip() == "*"]
     forecast_rows = [r for r in forecast_rows if str(r["Firm"]).strip() != "*"]
+    _sort_rows_by_delivery_date_and_period(forecast_rows, warnings)
 
     combined = firm_rows + forecast_rows
     for row in combined:
