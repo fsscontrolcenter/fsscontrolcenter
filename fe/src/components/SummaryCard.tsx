@@ -18,20 +18,23 @@ export default function SummaryCard({
   variant,
 }: SummaryCardProps) {
   return (
-    <article className="stat-card">
-      <div className="stat-card-top">
-        <div className={`stat-icon icon-${variant}`}>
-          <Icon size={20} />
+    <article className="card-effect" data-card-effect>
+      <div className="stat-card card-effect-face">
+        <span className="card-effect-visual" aria-hidden="true" />
+        <div className="stat-card-top">
+          <div className={`stat-icon icon-${variant}`}>
+            <Icon size={20} />
+          </div>
+
+          <span className="stat-tag">{tag}</span>
         </div>
 
-        <span className="stat-tag">{tag}</span>
+        <p className="stat-label">{label}</p>
+
+        <h3>{value}</h3>
+
+        <p className="stat-note">{note}</p>
       </div>
-
-      <p className="stat-label">{label}</p>
-
-      <h3>{value}</h3>
-
-      <p className="stat-note">{note}</p>
     </article>
   )
 }

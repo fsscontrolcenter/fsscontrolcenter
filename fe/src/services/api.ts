@@ -60,7 +60,9 @@ export type FSSPreviewResponse = {
   total_rows: number
 }
 
-const API_BASE_URL = 'http://127.0.0.1:8000'
+export const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000'
+).replace(/\/+$/, '')
 
 async function getErrorMessage(response: Response): Promise<string> {
   try {
@@ -71,9 +73,9 @@ async function getErrorMessage(response: Response): Promise<string> {
   }
 }
 
-export async function getBackendHealth(): Promise<BackendHealth | null> {
+export async function getBackendHealth(signal?: AbortSignal): Promise<BackendHealth | null> {
   try {
-    const response = await fetch(`${API_BASE_URL}/api/health`)
+    const response = await fetch(`${API_BASE_URL}/api/health`, { signal })
 
     if (!response.ok) {
       return null

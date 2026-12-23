@@ -33,6 +33,9 @@ import {
 } from '../services/api'
 import './TanpaRumusPage.css'
 import { startAppTask } from '../services/taskStatus'
+import { formatTimestamp } from '../utils/formatTimestamp'
+import ElapsedDuration from '../components/ElapsedDuration'
+import { downloadBlob } from '../services/download'
 
 type FeedbackType = 'info' | 'success' | 'warning' | 'error'
 
@@ -67,17 +70,6 @@ function normalizeCodes(value: string): string[] {
   return [...new Set(value.split(/[,\n;]+/).map((code) => code.trim().toUpperCase()).filter(Boolean))]
 }
 
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = filename
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
-}
-
 export default function TanpaRumusPage() {
   const [mmkiFile, setMmkiFile] = useState<File | null>(null)
   const [ckdFile, setCkdFile] = useState<File | null>(null)
@@ -104,12 +96,13 @@ export default function TanpaRumusPage() {
   const [feedbackType, setFeedbackType] = useState<FeedbackType>('info')
   const [processing, setProcessing] = useState(false)
   const [reviewing, setReviewing] = useState(false)
-  const [reviewElapsed, setReviewElapsed] = useState(0)
-  const [processElapsed, setProcessElapsed] = useState(0)
+  const [reviewStartedAt, setReviewStartedAt] = useState(0)
+  const [processStartedAt, setProcessStartedAt] = useState(0)
   const [processStage, setProcessStage] = useState('')
   const [lastSummary, setLastSummary] = useState<TanpaRumusDeliverySummary | null>(null)
   const [history, setHistory] = useState<TanpaRumusRun[]>([])
   const [historyLoading, setHistoryLoading] = useState(true)
+  const [historyError, setHistoryError] = useState('')
 
   const mmkiInputRef = useRef<HTMLInputElement>(null)
   const ckdInputRef = useRef<HTMLInputElement>(null)
@@ -119,19 +112,6 @@ export default function TanpaRumusPage() {
   )
   const hasMmkiSource = Boolean(mmkiFile)
   const hasCkdSource = Boolean(ckdFile)
-
-  useEffect(() => {
-    if (!reviewing && !processing) return
-    const startedAt = Date.now()
-    const update = () => {
-      const seconds = (Date.now() - startedAt) / 1000
-      if (reviewing) setReviewElapsed(seconds)
-      if (processing) setProcessElapsed(seconds)
-    }
-    update()
-    const timer = window.setInterval(update, 250)
-    return () => window.clearInterval(timer)
-  }, [reviewing, processing])
 
   const plannedOutputs = useMemo<PlannedOutput[]>(() => {
     const outputs: PlannedOutput[] = []
@@ -163,21 +143,40 @@ export default function TanpaRumusPage() {
 
   useEffect(() => {
     let active = true
-    Promise.all([getReceivingGroups(), getTanpaRumusHistory()])
-      .then(([items, runs]) => {
+    void getReceivingGroups()
+      .then((items) => {
         if (!active) return
         setGroups(items)
         setSelectedGroupIds(items.map((group) => group.id))
-        setHistory(runs)
       })
-      .catch((error: Error) => {
-        if (active) showMessage(error.message, 'error')
+      .catch((error: unknown) => {
+        if (active) {
+          showMessage(
+            error instanceof Error
+              ? error.message
+              : 'Kelompok receiving tidak dapat dibaca.',
+            'error',
+          )
+        }
       })
       .finally(() => {
+        if (active) setGroupsLoading(false)
+      })
+    void getTanpaRumusHistory()
+      .then((runs) => {
+        if (active) setHistory(runs)
+      })
+      .catch((error: unknown) => {
         if (active) {
-          setGroupsLoading(false)
-          setHistoryLoading(false)
+          setHistoryError(
+            error instanceof Error
+              ? error.message
+              : 'Riwayat Tanpa Rumus tidak dapat dibaca.',
+          )
         }
+      })
+      .finally(() => {
+        if (active) setHistoryLoading(false)
       })
     return () => {
       active = false
@@ -359,7 +358,7 @@ export default function TanpaRumusPage() {
     setPreview(null)
     setMmkiPreview(null)
     setLastSummary(null)
-    setReviewElapsed(0)
+    setReviewStartedAt(Date.now())
     setReviewing(true)
     const task = startAppTask('Tanpa Rumus', 'Memeriksa workbook sumber dan struktur sheet...')
     showMessage('Memeriksa workbook sumber...', 'info')
@@ -422,7 +421,7 @@ export default function TanpaRumusPage() {
     }
 
     setProcessing(true)
-    setProcessElapsed(0)
+    setProcessStartedAt(Date.now())
     setLastSummary(null)
     setProcessStage('Menyiapkan salinan workbook sumber...')
     const task = startAppTask('Tanpa Rumus', 'Menyalin workbook dan menyiapkan Excel...')
@@ -477,7 +476,7 @@ export default function TanpaRumusPage() {
         <div className="without-formula-badge"><Rocket size={15} /> Finalisasi workbook</div>
       </section>
 
-      <section className="without-formula-notice">
+      <section className="without-formula-notice card-effect-overlay" data-card-effect>
         <Info size={19} />
         <div>
           <strong>Setiap output dibuat dari sumber asli yang sama</strong>
@@ -488,7 +487,7 @@ export default function TanpaRumusPage() {
         </div>
       </section>
 
-      <section className="without-formula-panel">
+      <section className="without-formula-panel card-effect-overlay" data-card-effect>
         <div className="without-formula-heading">
           <div className="without-formula-section-icon orange"><FileSpreadsheet size={21} /></div>
           <div>
@@ -498,7 +497,7 @@ export default function TanpaRumusPage() {
         </div>
 
         <div className="without-formula-file-grid">
-          <article className="without-formula-file-card">
+          <article className="without-formula-file-card card-effect-overlay" data-card-effect>
             <span className="without-formula-label">INPUT MMKI</span>
             <h3>MMKI Delivery Schedule</h3>
             <p>Untuk membuat satu file MMKI keseluruhan tanpa rumus pada sheet bulanan.</p>
@@ -526,7 +525,7 @@ export default function TanpaRumusPage() {
             </button>
           </article>
 
-          <article className="without-formula-file-card">
+          <article className="without-formula-file-card card-effect-overlay" data-card-effect>
             <span className="without-formula-label">INPUT CKD</span>
             <h3>CKD Delivery Schedule</h3>
             <p>Untuk CKD keseluruhan dan/atau satu file untuk setiap kelompok receiving terpilih.</p>
@@ -556,7 +555,7 @@ export default function TanpaRumusPage() {
         </div>
       </section>
 
-      <section className="without-formula-panel">
+      <section className="without-formula-panel card-effect-overlay" data-card-effect>
         <div className="without-formula-heading">
           <div className="without-formula-section-icon purple"><Rocket size={21} /></div>
           <div>
@@ -565,22 +564,22 @@ export default function TanpaRumusPage() {
           </div>
         </div>
         <div className="without-formula-options">
-          <label className="without-formula-option">
+          <label className="without-formula-option card-effect-overlay" data-card-effect>
             <input type="checkbox" checked={makeMmki} disabled={!hasMmkiSource || processing || reviewing} onChange={(event) => { setMakeMmki(event.currentTarget.checked); invalidateReview() }} />
             <div className="without-formula-option-copy"><strong>MMKI keseluruhan</strong><span>{hasMmkiSource ? 'Bekukan formula pada sheet bulanan MMKI, lalu hapus sheet Date. Tidak ada filter receiving.' : 'Pilih workbook MMKI pada langkah 1 untuk mengaktifkan output ini.'}</span></div>
           </label>
-          <label className="without-formula-option">
+          <label className="without-formula-option card-effect-overlay" data-card-effect>
             <input type="checkbox" checked={makeCkdAll} disabled={!hasCkdSource || processing || reviewing} onChange={(event) => { setMakeCkdAll(event.currentTarget.checked); invalidateReview() }} />
             <div className="without-formula-option-copy"><strong>CKD keseluruhan</strong><span>{hasCkdSource ? 'Bekukan formula pada sheet bulanan CKD, lalu hapus sheet Date tanpa memisahkan receiving.' : 'Pilih workbook CKD pada langkah 1 untuk mengaktifkan output ini.'}</span></div>
           </label>
-          <label className="without-formula-option">
+          <label className="without-formula-option card-effect-overlay" data-card-effect>
             <input type="checkbox" checked={makeCkdGroups} disabled={!hasCkdSource || processing || reviewing} onChange={(event) => { setMakeCkdGroups(event.currentTarget.checked); invalidateReview() }} />
             <div className="without-formula-option-copy"><strong>CKD per kelompok receiving</strong><span>{hasCkdSource ? 'Satu file per kelompok. Semua kode dalam satu kelompok digabung pada satu output, bukan satu file per kode.' : 'Pilih workbook CKD pada langkah 1 untuk mengaktifkan output ini.'}</span></div>
           </label>
         </div>
       </section>
 
-      <section className="without-formula-panel">
+      <section className="without-formula-panel card-effect-overlay" data-card-effect>
         <div className="without-formula-heading group-heading">
           <div className="without-formula-section-icon orange"><Settings2 size={21} /></div>
           <div><h2>3. Kelompok receiving</h2><p>Tambahkan satu atau beberapa kode ke dalam satu kelompok output.</p></div>
@@ -594,7 +593,7 @@ export default function TanpaRumusPage() {
             {groups.map((group) => {
               const isSelected = selectedGroupIds.includes(group.id)
               return (
-                <article key={group.id} className={`without-formula-group-card ${isSelected ? 'selected' : ''}`}>
+                <article key={group.id} className={`without-formula-group-card card-effect-overlay ${isSelected ? 'selected' : ''}`} data-card-effect>
                   <label className="without-formula-group-check">
                     <input type="checkbox" checked={isSelected} disabled={!hasCkdSource || !makeCkdGroups || groupsSaving || processing || reviewing} onChange={(event) => toggleGroup(group.id, event.currentTarget.checked)} />
                   </label>
@@ -617,7 +616,7 @@ export default function TanpaRumusPage() {
         <div className="without-formula-config-note"><Info size={16} /><p>Konfigurasi disimpan permanen di SQLite lokal. Satu kode hanya boleh berada pada satu kelompok aktif. Pengaturan yang digunakan setiap proses ikut dicatat dalam laporan.</p></div>
 
         {formOpen && (
-          <div className="without-formula-form">
+          <div className="without-formula-form card-effect-overlay" data-card-effect>
             <div className="without-formula-form-heading">
               <div><h3>{editingGroupId ? 'Edit kelompok receiving' : 'Tambah kelompok receiving'}</h3><p>Masukkan beberapa kode jika semuanya harus menjadi satu file output.</p></div>
               <button type="button" aria-label="Tutup form" onClick={() => setFormOpen(false)}><X size={18} /></button>
@@ -637,39 +636,39 @@ export default function TanpaRumusPage() {
         )}
       </section>
 
-      {reviewing && <div className="tanpa-processing-panel" role="status"><LoaderCircle className="spin" size={22} /><div><strong>Sedang memeriksa workbook sumber...</strong><span>Berjalan {formatDuration(reviewElapsed)}. Backend sedang membaca struktur workbook dan data Receiving Area.</span></div></div>}
-      {feedback && <div className={`without-formula-feedback ${feedbackType}`} role="status"><Info size={17} /><span>{feedback}</span></div>}
+      {reviewing && <div className="tanpa-processing-panel" role="status"><LoaderCircle className="spin" size={22} /><div><strong>Sedang memeriksa workbook sumber...</strong><span>Berjalan <ElapsedDuration startedAt={reviewStartedAt} active />. Backend sedang membaca struktur workbook dan data Receiving Area.</span></div></div>}
+      {feedback && <div className={`without-formula-feedback ${feedbackType}`} role={feedbackType === 'error' || feedbackType === 'warning' ? 'alert' : 'status'}><Info size={17} /><span>{feedback}</span></div>}
 
-      <section className="without-formula-footer">
+      <section className="without-formula-footer card-effect-overlay" data-card-effect>
         <div><span className="without-formula-footer-label">RENCANA OUTPUT</span><strong>{plannedOutputs.length} file</strong><p>Setiap kelompok receiving menghasilkan satu file gabungan. Setiap output dibuat ulang dari workbook sumber asli.</p></div>
         <button type="button" className="primary-button" onClick={() => void handleReview()} disabled={processing || reviewing || groupsLoading || plannedOutputs.length === 0}>
           {reviewing ? <LoaderCircle className="spin" size={17} /> : <ArrowRight size={17} />}
-          {reviewing ? `Memeriksa · ${formatDuration(reviewElapsed)}` : 'Periksa workbook'}
+          {reviewing ? <>Memeriksa · <ElapsedDuration startedAt={reviewStartedAt} active /></> : 'Periksa workbook'}
         </button>
       </section>
 
       {showReview && (
-        <section className="without-formula-review">
+        <section className="without-formula-review card-effect-overlay" data-card-effect>
           <div className="without-formula-review-heading"><CheckCircle2 size={22} /><div><h2>Hasil pemeriksaan dan rencana output</h2><p>Pastikan semua kode negara sudah masuk ke kelompok sebelum membuat file final.</p></div></div>
           {mmkiPreview && (
             <div className="tanpa-preview-summary">
-              <div><span>Workbook MMKI</span><strong>{mmkiPreview.filename}</strong></div>
-              <div><span>Sheet sumber</span><strong>{mmkiPreview.date_sheet}</strong></div>
-              <div><span>Sheet bulanan</span><strong>{mmkiPreview.month_sheets.length}</strong></div>
-              <div><span>Waktu pemeriksaan MMKI</span><strong>{formatDuration(mmkiPreview.processing_seconds)}</strong></div>
+              <div className="card-effect-overlay" data-card-effect><span>Workbook MMKI</span><strong>{mmkiPreview.filename}</strong></div>
+              <div className="card-effect-overlay" data-card-effect><span>Sheet sumber</span><strong>{mmkiPreview.date_sheet}</strong></div>
+              <div className="card-effect-overlay" data-card-effect><span>Sheet bulanan</span><strong>{mmkiPreview.month_sheets.length}</strong></div>
+              <div className="card-effect-overlay" data-card-effect><span>Waktu pemeriksaan MMKI</span><strong>{formatDuration(mmkiPreview.processing_seconds)}</strong></div>
             </div>
           )}
           {preview && (
             <div className="tanpa-preview-summary">
-              <div><span>Sheet sumber</span><strong>{preview.date_sheet}</strong></div>
-              <div><span>Header</span><strong>Baris {preview.header_row}</strong></div>
-              <div><span>Baris data terbaca</span><strong>{preview.row_count.toLocaleString('id-ID')}</strong></div>
-              <div><span>Sheet bulanan</span><strong>{preview.month_sheets.length}</strong></div>
-              <div><span>Waktu pemeriksaan</span><strong>{formatDuration(preview.processing_seconds)}</strong></div>
+              <div className="card-effect-overlay" data-card-effect><span>Sheet sumber</span><strong>{preview.date_sheet}</strong></div>
+              <div className="card-effect-overlay" data-card-effect><span>Header</span><strong>Baris {preview.header_row}</strong></div>
+              <div className="card-effect-overlay" data-card-effect><span>Baris data terbaca</span><strong>{preview.row_count.toLocaleString('id-ID')}</strong></div>
+              <div className="card-effect-overlay" data-card-effect><span>Sheet bulanan</span><strong>{preview.month_sheets.length}</strong></div>
+              <div className="card-effect-overlay" data-card-effect><span>Waktu pemeriksaan</span><strong>{formatDuration(preview.processing_seconds)}</strong></div>
             </div>
           )}
           {preview && (
-            <div className="tanpa-code-preview">
+          <div className="tanpa-code-preview card-effect-overlay" data-card-effect>
               <div className="tanpa-preview-heading"><strong>Kode Receiving Area pada sheet Date</strong><span>{preview.receiving_areas.length} kode unik</span></div>
               <div className="tanpa-code-table-wrap">
                 <table className="tanpa-code-table"><thead><tr><th>Kode</th><th>Jumlah order</th><th>Status mapping</th></tr></thead><tbody>
@@ -699,23 +698,29 @@ export default function TanpaRumusPage() {
         </section>
       )}
 
-      {processing && <div className="tanpa-processing-panel" role="status"><LoaderCircle className="spin" size={22} /><div><strong>{processStage || 'Memproses workbook...'}</strong><span>Berjalan {formatDuration(processElapsed)}. Proses tetap berjalan saat kamu berpindah menu; jangan hentikan backend.</span></div></div>}
+      {processing && <div className="tanpa-processing-panel" role="status"><LoaderCircle className="spin" size={22} /><div><strong>{processStage || 'Memproses workbook...'}</strong><span>Berjalan <ElapsedDuration startedAt={processStartedAt} active />. Proses tetap berjalan saat kamu berpindah menu; jangan hentikan backend.</span></div></div>}
       {processStage && !processing && <p className="tanpa-process-stage">{processStage}</p>}
       {lastSummary && (
-        <section className="tanpa-result-panel">
+        <section className="tanpa-result-panel card-effect-overlay" data-card-effect>
           <div><CheckCircle2 size={20} /><strong>Ringkasan proses terakhir</strong></div>
           <p>{lastSummary.succeeded} berhasil · {lastSummary.failed} gagal · {lastSummary.total_outputs} output direncanakan · Total {formatDuration(lastSummary.processing_seconds)}{lastSummary.preview_seconds !== undefined ? ` · Preview server ${formatDuration(lastSummary.preview_seconds)}` : ''}.</p>
           {lastSummary.outputs.map((output) => <span key={output.name} className={output.status === 'succeeded' ? 'success' : 'failed'}>{output.name}: {output.status === 'succeeded' ? `berhasil · ${formatDuration(output.processing_seconds)}` : `gagal · ${formatDuration(output.processing_seconds)}${output.error ? ` · ${output.error}` : ''}`}</span>)}
         </section>
       )}
 
-      <section className="without-formula-panel tanpa-history-panel">
+      <section className="without-formula-panel tanpa-history-panel card-effect-overlay" data-card-effect>
         <div className="without-formula-heading">
           <div className="without-formula-section-icon purple"><Clock3 size={21} /></div>
           <div><h2>Riwayat Tanpa Rumus</h2><p>Riwayat nyata dari proses yang tersimpan di database lokal.</p></div>
         </div>
         {historyLoading ? (
           <div className="tanpa-loading-inline"><LoaderCircle className="spin" size={18} /> Membaca riwayat proses...</div>
+        ) : historyError ? (
+          <div className="without-formula-empty-groups" role="alert">
+            <AlertTriangle size={22} />
+            <p>Riwayat Tanpa Rumus tidak dapat dibaca.</p>
+            <span>{historyError}</span>
+          </div>
         ) : history.length === 0 ? (
           <div className="without-formula-empty-groups"><Info size={22} /><p>Belum ada proses Tanpa Rumus.</p><span>Riwayat akan muncul setelah proses pertama dijalankan.</span></div>
         ) : (
@@ -729,7 +734,7 @@ export default function TanpaRumusPage() {
                     {successful ? <CheckCircle2 size={17} /> : <AlertTriangle size={17} />}
                   </div>
                   <div className="tanpa-history-content">
-                    <div className="tanpa-history-title"><strong>{run.sourceFiles.join(' · ')}</strong><span>{run.createdAt}</span></div>
+                    <div className="tanpa-history-title"><strong>{run.sourceFiles.join(' · ')}</strong><span>{formatTimestamp(run.createdAt)}</span></div>
                     <p>{run.report.succeeded ?? 0} berhasil · {run.report.failed ?? 0} gagal · {run.report.total_outputs ?? outputs.length} output · Total {formatDuration(run.report.processing_seconds)}</p>
                     {outputs.length > 0 && <div className="tanpa-history-output-list">{outputs.map((output, index) => <span key={`${run.id}-${index}`} className={output.status === 'succeeded' ? 'success' : 'failed'}>{output.output ?? output.description ?? `Output ${index + 1}`} · {formatDuration(output.processing_seconds)}</span>)}</div>}
                   </div>

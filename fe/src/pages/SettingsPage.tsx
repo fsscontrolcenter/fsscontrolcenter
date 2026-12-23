@@ -46,7 +46,7 @@ export default function SettingsPage({ isBackendOnline }: { isBackendOnline: boo
         </div>
       </section>
 
-      <section className="settings-notice">
+      <section className="settings-notice card-effect-overlay" data-card-effect>
         <Info size={19} />
 
         <p>
@@ -57,7 +57,7 @@ export default function SettingsPage({ isBackendOnline }: { isBackendOnline: boo
       </section>
 
       {/* Bagian 1: Preferensi proses */}
-      <section className="settings-panel">
+      <section className="settings-panel card-effect-overlay" data-card-effect>
         <div className="settings-panel-heading">
           <div className="settings-icon orange">
             <Settings2 size={21} />
@@ -162,7 +162,7 @@ export default function SettingsPage({ isBackendOnline }: { isBackendOnline: boo
       </section>
 
       {/* Bagian 2: Lokasi dan output */}
-      <section className="settings-panel">
+      <section className="settings-panel card-effect-overlay" data-card-effect>
         <div className="settings-panel-heading">
           <div className="settings-icon purple">
             <FolderCog size={21} />
@@ -221,7 +221,7 @@ export default function SettingsPage({ isBackendOnline }: { isBackendOnline: boo
       </section>
 
       {/* Bagian 3: Status sistem */}
-      <section className="settings-panel">
+      <section className="settings-panel card-effect-overlay" data-card-effect>
         <div className="settings-panel-heading">
           <div className="settings-icon gray">
             <Server size={21} />
@@ -238,7 +238,7 @@ export default function SettingsPage({ isBackendOnline }: { isBackendOnline: boo
         </div>
 
         <div className="settings-system-grid">
-          <div className="settings-system-card">
+          <div className="settings-system-card card-effect-overlay" data-card-effect>
             <div className="settings-system-top">
               <Server size={19} />
 
@@ -250,7 +250,7 @@ export default function SettingsPage({ isBackendOnline }: { isBackendOnline: boo
             <span>{isBackendOnline ? 'Terhubung' : 'Belum terhubung'}</span>
           </div>
 
-          <div className="settings-system-card">
+          <div className="settings-system-card card-effect-overlay" data-card-effect>
             <div className="settings-system-top">
               <Settings2 size={19} />
 
@@ -262,7 +262,7 @@ export default function SettingsPage({ isBackendOnline }: { isBackendOnline: boo
             <span>Belum diperiksa</span>
           </div>
 
-          <div className="settings-system-card">
+          <div className="settings-system-card card-effect-overlay" data-card-effect>
             <div className="settings-system-top">
               <Database size={19} />
 
@@ -277,7 +277,7 @@ export default function SettingsPage({ isBackendOnline }: { isBackendOnline: boo
       </section>
 
       {/* Bagian 4: Backup */}
-      <section className="settings-panel">
+      <section className="settings-panel card-effect-overlay" data-card-effect>
         <div className="settings-panel-heading">
           <div className="settings-icon gray">
             <Database size={21} />
@@ -314,7 +314,7 @@ export default function SettingsPage({ isBackendOnline }: { isBackendOnline: boo
       </section>
 
       {/* Bagian 5: Branding */}
-      <section className="settings-panel">
+      <section className="settings-panel card-effect-overlay" data-card-effect>
         <div className="settings-panel-heading">
           <div className="settings-icon orange">
             <Palette size={21} />
@@ -340,7 +340,7 @@ export default function SettingsPage({ isBackendOnline }: { isBackendOnline: boo
 
             <p>Welding Department</p>
 
-            <span>Font: Poppins</span>
+            <span>Font: system-ui</span>
           </div>
         </div>
 

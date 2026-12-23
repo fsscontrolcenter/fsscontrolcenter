@@ -36,7 +36,7 @@
 .tanpa-processing-panel span,
 .tanpa-process-stage {
   color: #667085;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.8;
 }
 
@@ -66,14 +66,14 @@
   gap: 6px;
   min-width: 0;
   padding: 13px;
-  border: 1px solid #eaecf0;
-  border-radius: 9px;
-  background: #fcfcfd;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
 }
 
 .tanpa-preview-summary span {
   color: #98a2b3;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .tanpa-preview-summary strong {
@@ -85,9 +85,9 @@
 .tanpa-code-preview {
   margin-bottom: 18px;
   padding: 15px;
-  border: 1px solid #eaecf0;
-  border-radius: 10px;
-  background: #fff;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
 }
 
 .tanpa-preview-heading {
@@ -104,7 +104,7 @@
 
 .tanpa-preview-heading span {
   color: #98a2b3;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .tanpa-code-table-wrap {
@@ -121,7 +121,7 @@
   padding: 9px 10px;
   border-bottom: 1px solid #eaecf0;
   color: #98a2b3;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: .4px;
@@ -131,7 +131,7 @@
   padding: 10px;
   border-bottom: 1px solid #f2f4f7;
   color: #475467;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .tanpa-code-table tr:last-child td {
@@ -145,7 +145,7 @@
   align-items: center;
   padding: 4px 7px;
   border-radius: 999px;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -183,13 +183,13 @@
 
 .tanpa-unmapped-warning strong {
   display: block;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .tanpa-unmapped-warning p {
   margin: 5px 0 0;
   color: #8b704b;
-  font-size: 9px;
+  font-size: 11px;
   line-height: 1.8;
 }
 
@@ -217,7 +217,7 @@
   margin-top: 18px;
   padding: 17px;
   border: 1px solid #d8ebdd;
-  border-radius: 11px;
+  border-radius: var(--radius-card);
   background: #f7fcf8;
 }
 
@@ -236,12 +236,12 @@
 .tanpa-result-panel p {
   margin: 0;
   color: #667085;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .tanpa-result-panel > span {
   overflow-wrap: anywhere;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.6;
 }
 
@@ -348,7 +348,7 @@
 .tanpa-history-title span,
 .tanpa-history-content p {
   color: #98a2b3;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .tanpa-history-content p {
@@ -367,7 +367,7 @@
   overflow-wrap: anywhere;
   padding: 4px 7px;
   border-radius: 6px;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .tanpa-history-output-list span.success {

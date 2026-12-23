@@ -20,7 +20,12 @@ import {
   type FSSFileValidation,
   type FSSPreviewResponse,
 } from '../services/api'
-import { startAppTask } from '../services/taskStatus'
+import { downloadBlob } from '../services/download'
+import {
+  FSS_BUILD_TASK_FEATURE,
+  FSS_PREVIEW_TASK_FEATURE,
+  startAppTask,
+} from '../services/taskStatus'
 
 type BuildStep = 1 | 2
 
@@ -77,8 +82,10 @@ export default function BuildFSSPage() {
   const [previewError, setPreviewError] = useState('')
 
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const isBusy = isValidating || isBuilding || isPreviewing
 
   function handleSelectedFiles(fileList: FileList | null) {
+    if (isBusy) return
     if (!fileList) return
 
     const selectedFiles = Array.from(fileList)
@@ -120,6 +127,7 @@ export default function BuildFSSPage() {
 
   function handleDragOver(event: DragEvent<HTMLDivElement>) {
     event.preventDefault()
+    if (isBusy) return
     setIsDragging(true)
   }
 
@@ -139,11 +147,13 @@ export default function BuildFSSPage() {
   function handleDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault()
     setIsDragging(false)
+    if (isBusy) return
 
     handleSelectedFiles(event.dataTransfer.files)
   }
 
   function removeFile(fileToRemove: File) {
+    if (isBusy) return
     const targetId = getFileId(fileToRemove)
 
     setFiles((currentFiles) =>
@@ -154,11 +164,13 @@ export default function BuildFSSPage() {
   }
 
   function clearFiles() {
+    if (isBusy) return
     setFiles([])
     setMessage('Daftar file berhasil dikosongkan.')
   }
 
     async function handleBuildFSS() {
+    if (isBusy) return
     if (!validation || !validation.valid) {
       setBuildError('Pastikan semua header file valid terlebih dahulu.')
       return
@@ -187,7 +199,7 @@ export default function BuildFSSPage() {
     setIsBuilding(true)
     setBuildError('')
     setBuildSummary(null)
-    const task = startAppTask('Build Data FSS', 'Menggabungkan file Firm dan Forecast menjadi master...')
+    const task = startAppTask(FSS_BUILD_TASK_FEATURE, 'Menggabungkan file Firm dan Forecast menjadi master...')
 
     try {
       const result = await buildFSS(
@@ -195,17 +207,7 @@ export default function BuildFSSPage() {
         releaseDate.replaceAll('-', ''),
       )
 
-      const url = URL.createObjectURL(result.blob)
-      const link = document.createElement('a')
-
-      link.href = url
-      link.download = result.summary?.filename || 'FSS.xlsx'
-
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-
-      URL.revokeObjectURL(url)
+      downloadBlob(result.blob, result.summary?.filename || 'FSS.xlsx')
 
       setBuildSummary(result.summary)
       task.complete('Data FSS master berhasil dibuat dan dikirim ke unduhan.')
@@ -221,6 +223,7 @@ export default function BuildFSSPage() {
   }
 
   async function goToReview() {
+  if (isBusy) return
   if (files.length === 0) {
     setMessage('Pilih minimal satu file Excel terlebih dahulu.')
     return
@@ -232,7 +235,7 @@ export default function BuildFSSPage() {
   setValidation(null)
   setPreviewData(null)
   setMessage('Sedang memeriksa file melalui backend...')
-  const task = startAppTask('Build Data FSS', 'Memvalidasi header file Firm dan Forecast...')
+  const task = startAppTask(FSS_PREVIEW_TASK_FEATURE, 'Memvalidasi header file Firm dan Forecast...')
 
   try {
     const result = await validateFSSFiles(files)
@@ -324,7 +327,7 @@ export default function BuildFSSPage() {
         </div>
       </section>
 
-      <div className="build-steps">
+      <div className="build-steps card-effect-overlay" data-card-effect>
         <div
           className={`build-step ${
             currentStep === 1 ? 'active' : 'completed'
@@ -357,7 +360,7 @@ export default function BuildFSSPage() {
       </div>
 
       {currentStep === 1 ? (
-        <section className="build-upload-panel">
+        <section className="build-upload-panel card-effect-overlay" data-card-effect>
           <div className="build-panel-heading">
             <div className="build-file-icon">
               <FileSpreadsheet size={23} />
@@ -378,6 +381,7 @@ export default function BuildFSSPage() {
             type="file"
             accept=".xlsx,.xlsm,.tsv"
             multiple
+            disabled={isBusy}
             onChange={(event) => {
               handleSelectedFiles(event.currentTarget.files)
               event.currentTarget.value = ''
@@ -385,9 +389,10 @@ export default function BuildFSSPage() {
           />
 
           <div
-            className={`build-dropzone ${
+            className={`build-dropzone card-effect-overlay ${
               isDragging ? 'dragging' : ''
             }`}
+            data-card-effect
             onDragEnter={handleDragOver}
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
@@ -411,6 +416,7 @@ export default function BuildFSSPage() {
             <button
               type="button"
               className="primary-button"
+              disabled={isBusy}
               onClick={() => fileInputRef.current?.click()}
             >
               <FileUp size={17} />
@@ -436,6 +442,7 @@ export default function BuildFSSPage() {
                 type="button"
                 className="build-clear-button"
                 onClick={clearFiles}
+                disabled={isBusy}
               >
                 <Trash2 size={15} />
                 Kosongkan
@@ -444,7 +451,7 @@ export default function BuildFSSPage() {
           </div>
 
           {files.length === 0 ? (
-            <div className="build-empty-state">
+            <div className="build-empty-state card-effect-overlay" data-card-effect>
               <FileSpreadsheet size={27} />
 
               <p>Belum ada file yang dipilih.</p>
@@ -479,6 +486,7 @@ export default function BuildFSSPage() {
                     aria-label={`Hapus ${file.name}`}
                     title="Hapus file"
                     onClick={() => removeFile(file)}
+                    disabled={isBusy}
                   >
                     <X size={17} />
                   </button>
@@ -500,7 +508,7 @@ export default function BuildFSSPage() {
             <button
               type="button"
               className="primary-button"
-              disabled={files.length === 0 || isValidating}
+              disabled={files.length === 0 || isBusy}
               onClick={goToReview}
             >
               {isValidating ? 'Memeriksa file...' : 'Lanjut ke Preview'}
@@ -514,7 +522,7 @@ export default function BuildFSSPage() {
         </section>
       ) : (
         <>
-          <section className="build-upload-panel">
+          <section className="build-upload-panel card-effect-overlay" data-card-effect>
             <div className="build-panel-heading">
               <div className="build-file-icon">
                 <CheckCircle2 size={23} />
@@ -530,17 +538,17 @@ export default function BuildFSSPage() {
             </div>
 
             <div className="build-summary-grid">
-              <div className="build-summary-card">
+              <div className="build-summary-card card-effect-overlay" data-card-effect>
                 <span>Jumlah file</span>
                 <strong>{validation?.totalFiles ?? files.length}</strong>
               </div>
 
-              <div className="build-summary-card">
+              <div className="build-summary-card card-effect-overlay" data-card-effect>
                 <span>Total ukuran file</span>
                 <strong>{formatFileSize(totalSize)}</strong>
               </div>
 
-              <div className="build-summary-card">
+              <div className="build-summary-card card-effect-overlay" data-card-effect>
                 <span>Status header</span>
                 <strong
                   className={
@@ -621,7 +629,7 @@ export default function BuildFSSPage() {
             </div>
           )}
           
-          <section className="build-upload-panel">
+          <section className="build-upload-panel card-effect-overlay" data-card-effect>
             <div className="build-panel-heading">
               <div className="build-file-icon">
                 <FileSpreadsheet size={23} />
@@ -635,7 +643,7 @@ export default function BuildFSSPage() {
               </div>
             </div>
 
-            <div className="build-summary-card">
+            <div className="build-summary-card card-effect-overlay" data-card-effect>
               <label htmlFor="fss-release-date">
                 Tanggal rilis
               </label>
@@ -655,7 +663,7 @@ export default function BuildFSSPage() {
           </section>
 
 
-          <section className="build-preview-panel">
+          <section className="build-preview-panel card-effect-overlay" data-card-effect>
             <div className="build-preview-heading">
               <div>
                 <h2>Preview data master</h2>
@@ -686,22 +694,22 @@ export default function BuildFSSPage() {
             {previewData && (
               <>
                 <div className="build-summary-grid">
-                  <div className="build-summary-card">
+                  <div className="build-summary-card card-effect-overlay" data-card-effect>
                     <span>Baris Firm</span>
                     <strong>{previewData.firm_rows.toLocaleString('id-ID')}</strong>
                   </div>
 
-                  <div className="build-summary-card">
+                  <div className="build-summary-card card-effect-overlay" data-card-effect>
                     <span>Baris Forecast</span>
                     <strong>{previewData.forecast_rows.toLocaleString('id-ID')}</strong>
                   </div>
 
-                  <div className="build-summary-card">
+                  <div className="build-summary-card card-effect-overlay" data-card-effect>
                     <span>Total baris</span>
                     <strong>{previewData.total_rows.toLocaleString('id-ID')}</strong>
                   </div>
 
-                  <div className="build-summary-card">
+                  <div className="build-summary-card card-effect-overlay" data-card-effect>
                     <span>Baris ditampilkan</span>
                     <strong>{previewData.preview_count.toLocaleString('id-ID')}</strong>
                   </div>
@@ -744,7 +752,7 @@ export default function BuildFSSPage() {
             )}
 
             {!previewData && !isPreviewing && !previewError && (
-              <div className="build-empty-state">
+              <div className="build-empty-state card-effect-overlay" data-card-effect>
                 <FileSpreadsheet size={27} />
                 <p>Preview belum tersedia.</p>
                 <span>Silakan periksa kembali file yang dipilih.</span>
@@ -761,7 +769,7 @@ export default function BuildFSSPage() {
             )}
 
             {buildSummary && (
-              <section className="build-upload-panel">
+              <section className="build-upload-panel card-effect-overlay" data-card-effect>
                 <div className="build-panel-heading">
                   <div className="build-file-icon">
                     <CheckCircle2 size={23} />
@@ -774,22 +782,22 @@ export default function BuildFSSPage() {
                 </div>
 
                 <div className="build-summary-grid">
-                  <div className="build-summary-card">
+                  <div className="build-summary-card card-effect-overlay" data-card-effect>
                     <span>File output</span>
                     <strong>{buildSummary.filename}</strong>
                   </div>
 
-                  <div className="build-summary-card">
+                  <div className="build-summary-card card-effect-overlay" data-card-effect>
                     <span>Baris Firm</span>
                     <strong>{buildSummary.firm_rows}</strong>
                   </div>
 
-                  <div className="build-summary-card">
+                  <div className="build-summary-card card-effect-overlay" data-card-effect>
                     <span>Baris Forecast</span>
                     <strong>{buildSummary.forecast_rows_after_filter}</strong>
                   </div>
 
-                  <div className="build-summary-card">
+                  <div className="build-summary-card card-effect-overlay" data-card-effect>
                     <span>Peringatan</span>
                     <strong>{buildSummary.warning_count}</strong>
                   </div>
@@ -802,8 +810,8 @@ export default function BuildFSSPage() {
             <button
               type="button"
               className="build-back-button"
-              onClick={() => setCurrentStep(1)}
-              disabled={isBuilding}
+              onClick={() => { if (isBusy) return; setCurrentStep(1) }}
+              disabled={isBusy}
             >
               <ArrowLeft size={17} />
               Kembali ke Pilih File

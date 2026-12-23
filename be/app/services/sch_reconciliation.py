@@ -497,12 +497,16 @@ def _read_rows_from_xml(
     return rows, scanned_rows
 
 
-def read_master(content: bytes, filename: str) -> tuple[list[MasterRow], dict[str, int]]:
+def _open_archive(content: bytes | Path) -> ZipFile:
+    return ZipFile(content if isinstance(content, Path) else BytesIO(content))
+
+
+def read_master(content: bytes | Path, filename: str) -> tuple[list[MasterRow], dict[str, int]]:
     extension = Path(filename).suffix.lower()
     if extension not in {".xlsx", ".xlsm"}:
         raise SCHReconciliationError("Data FSS master harus berformat .xlsx atau .xlsm.")
     try:
-        archive = ZipFile(BytesIO(content))
+        archive = _open_archive(content)
     except Exception as exc:
         raise SCHReconciliationError(f"Data FSS master tidak dapat dibuka ({type(exc).__name__}).") from exc
     try:
@@ -529,12 +533,12 @@ def read_master(content: bytes, filename: str) -> tuple[list[MasterRow], dict[st
     return rows, cmap
 
 
-def read_schedule(content: bytes, filename: str) -> tuple[list[SheetRow], dict[str, int], dict[str, Any]]:
+def read_schedule(content: bytes | Path, filename: str) -> tuple[list[SheetRow], dict[str, int], dict[str, Any]]:
     extension = Path(filename).suffix.lower()
     if extension not in {".xlsx", ".xlsm"}:
         raise SCHReconciliationError(f"{filename}: format harus .xlsx atau .xlsm.")
     try:
-        archive = ZipFile(BytesIO(content))
+        archive = _open_archive(content)
     except Exception as exc:
         raise SCHReconciliationError(f"{filename}: workbook tidak dapat dibuka ({type(exc).__name__}).") from exc
     try:
@@ -807,9 +811,9 @@ def _entry_json(entry: ReconEntry) -> dict[str, Any]:
 
 
 def preview_schedule_reconciliation(
-    master_content: bytes,
+    master_content: bytes | Path,
     master_filename: str,
-    schedule_inputs: dict[str, tuple[str, bytes]],
+    schedule_inputs: dict[str, tuple[str, bytes | Path]],
     max_entries: int = 100,
 ) -> dict[str, Any]:
     """Create a non-mutating preview for any selected set of schedule workbooks."""

@@ -6,14 +6,14 @@ import {
 
 type TopbarProps = {
   title: string
-  isSidebarVisible: boolean
+  isSidebarExpanded: boolean
   isBackendOnline: boolean
   onToggleSidebar: () => void
 }
 
 export default function Topbar({
   title,
-  isSidebarVisible,
+  isSidebarExpanded,
   isBackendOnline,
   onToggleSidebar,
 }: TopbarProps) {
@@ -24,18 +24,14 @@ export default function Topbar({
           type="button"
           className="sidebar-toggle"
           onClick={onToggleSidebar}
-          aria-label={
-            isSidebarVisible
-              ? 'Sembunyikan sidebar'
-              : 'Tampilkan sidebar'
-          }
+          aria-label={isSidebarExpanded ? 'Perkecil sidebar' : 'Perluas sidebar'}
+          aria-controls="primary-sidebar"
+          aria-expanded={isSidebarExpanded}
           title={
-            isSidebarVisible
-              ? 'Sembunyikan sidebar'
-              : 'Tampilkan sidebar'
+            isSidebarExpanded ? 'Perkecil sidebar' : 'Perluas sidebar'
           }
         >
-          {isSidebarVisible ? (
+          {isSidebarExpanded ? (
             <PanelLeftClose size={19} />
           ) : (
             <PanelLeftOpen size={19} />
@@ -43,7 +39,7 @@ export default function Topbar({
         </button>
 
         <div className="breadcrumb">
-          <span>Workspace</span>
+          <span className="breadcrumb-workspace">Workspace</span>
 
           <ChevronRight size={15} />
 

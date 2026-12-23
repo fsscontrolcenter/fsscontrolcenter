@@ -63,3 +63,18 @@ def test_validate_endpoint_rejects_more_than_twenty_schedule_files():
 
     assert response.status_code == 413
     assert "Maksimal 20" in response.json()["detail"]
+
+
+def test_schedule_upload_limit_is_100_mb(monkeypatch):
+    from app.routers import schedule
+
+    assert schedule.MAX_FILE_SIZE_BYTES == 100 * 1024 * 1024
+    monkeypatch.setattr(schedule, "MAX_FILE_SIZE_BYTES", 16)
+    client = _client()
+    mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    response = client.post(
+        "/api/schedule/validate",
+        files=[("schedule_files", ("besar.xlsx", b"x" * 17, mime))],
+    )
+    assert response.status_code == 413
+    assert "melebihi batas 100 MB" in response.json()["detail"]

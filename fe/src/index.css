@@ -1,7 +1,22 @@
 :root {
-  font-family: Poppins,  sans-serif;
+  font-family: system-ui, sans-serif;
   color: #202124;
-  background: #f5f6f8;
+  background: var(--color-canvas);
+  --color-canvas: #d8d5cf;
+  --color-surface: #fffdfa;
+  --color-border: #e9e4dc;
+  --color-primary: #f47721;
+  --color-secondary: #6554c0;
+  --color-shell: #514d48;
+  --color-shell-border: #716b64;
+  --color-shell-text: #f6f1eb;
+  --color-shell-muted: #ded8d0;
+  --color-shell-soft: rgba(255, 255, 255, 0.08);
+  --color-shell-active: rgba(0, 0, 0, 0.08);
+  --radius-panel: 18px;
+  --radius-card: 14px;
+  --shadow-panel: 0 8px 28px rgba(57, 45, 31, 0.07);
+  --shell-inset: 12px;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;

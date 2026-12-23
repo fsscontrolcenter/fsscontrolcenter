@@ -10,6 +10,13 @@ export type AppTask = {
 
 const HISTORY_STORAGE_KEY = 'fss-control-center:task-history'
 const MAX_HISTORY_ITEMS = 100
+export const AUTO_DISMISS_MS = 6000
+export const FSS_BUILD_TASK_FEATURE = 'Build Data FSS'
+export const FSS_PREVIEW_TASK_FEATURE = 'Preview Build Data FSS'
+const LEGACY_FSS_PREVIEW_MESSAGES = new Set([
+  'Pemeriksaan selesai; ada file yang perlu diperbaiki.',
+  'Validasi dan preview Build Data FSS selesai.',
+])
 
 type TaskHandle = {
   update: (stage: string) => void
@@ -17,9 +24,9 @@ type TaskHandle = {
   fail: (message: string) => void
 }
 
-let nextTaskId = 1
 let currentTasks: AppTask[] = []
 let taskHistory = readTaskHistory()
+let nextTaskId = Math.max(0, ...taskHistory.map((task) => task.id)) + 1
 const listeners = new Set<() => void>()
 
 function readTaskHistory(): AppTask[] {
@@ -73,6 +80,22 @@ export function getTaskHistorySnapshot() {
   return taskHistory
 }
 
+export function getLastSuccessfulFssBuild(history: AppTask[] = taskHistory) {
+  return history.find(
+    (task) =>
+      task.feature === FSS_BUILD_TASK_FEATURE &&
+      task.status === 'completed' &&
+      !LEGACY_FSS_PREVIEW_MESSAGES.has(task.message ?? ''),
+  )
+}
+
+export function formatTaskTime(startedAt: number): string {
+  return new Intl.DateTimeFormat('id-ID', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(startedAt)
+}
+
 export function startAppTask(feature: string, stage: string): TaskHandle {
   const id = nextTaskId++
   const task: AppTask = {
@@ -102,6 +125,7 @@ export function startAppTask(feature: string, stage: string): TaskHandle {
       ? completedTask
       : item))
     publishHistory(completedTask)
+    window.setTimeout(() => dismissAppTask(id), AUTO_DISMISS_MS)
   }
 
   const fail = (message: string) => {

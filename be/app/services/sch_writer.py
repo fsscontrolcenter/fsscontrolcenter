@@ -239,10 +239,14 @@ def _worksheet_path(archive: zipfile.ZipFile, sheet_name: str) -> str:
     raise SCHUpdateError(f"Sheet '{sheet_name}' tidak ditemukan saat validasi output.")
 
 
-def _formula_refs_at_rows(content: bytes, sheet_name: str, row_numbers: set[int]) -> dict[int, set[str]]:
+def _zip_source(content: bytes | Path):
+    return content if isinstance(content, Path) else __import__("io").BytesIO(content)
+
+
+def _formula_refs_at_rows(content: bytes | Path, sheet_name: str, row_numbers: set[int]) -> dict[int, set[str]]:
     """Return formula cell refs outside Excel values for selected row numbers."""
     try:
-        with zipfile.ZipFile(__import__("io").BytesIO(content)) as archive:
+        with zipfile.ZipFile(_zip_source(content)) as archive:
             sheet_path = _worksheet_path(archive, sheet_name)
             found: dict[int, set[str]] = {row: set() for row in row_numbers}
             with archive.open(sheet_path) as stream:
@@ -272,7 +276,7 @@ def _formula_column_from_ref(cell_ref: str) -> str:
 
 
 def _check_formula_coverage(
-    content: bytes,
+    content: bytes | Path,
     sheet_name: str,
     row_start: int,
     row_end: int,
@@ -302,7 +306,7 @@ def _check_formula_coverage(
     missing_samples: dict[str, list[int]] = {column: [] for column in helper_columns}
     next_expected_row = row_start
     try:
-        with zipfile.ZipFile(__import__("io").BytesIO(content)) as archive:
+        with zipfile.ZipFile(_zip_source(content)) as archive:
             sheet_path = _worksheet_path(archive, sheet_name)
             with archive.open(sheet_path) as stream:
                 for _, element in ET.iterparse(stream, events=("end",)):
@@ -365,9 +369,9 @@ def _check_formula_coverage(
     return helper_columns
 
 
-def _read_calc_mode(content: bytes) -> str:
+def _read_calc_mode(content: bytes | Path) -> str:
     try:
-        with zipfile.ZipFile(__import__("io").BytesIO(content)) as archive:
+        with zipfile.ZipFile(_zip_source(content)) as archive:
             workbook_xml = archive.read(WORKBOOK_XML)
         root = ET.fromstring(workbook_xml)
         calc = root.find(f"{{{MAIN_NS}}}calcPr")
@@ -661,7 +665,7 @@ def _close_excel(app: Any, blank: Any, workbook: Any, saved: dict[str, Any]) -> 
 def _apply_plan_with_excel(
     source_path: Path,
     output_path: Path,
-    input_bytes: bytes,
+    input_bytes: bytes | Path,
     plan: SCHWritePlan,
     column_map: dict[str, int],
     calculation_timeout_seconds: float = 3600.0,
@@ -851,9 +855,9 @@ def _validate_written_output(
 
 
 def create_update_zip(
-    master_content: bytes,
+    master_content: bytes | Path,
     master_filename: str,
-    schedule_inputs: dict[str, tuple[str, bytes]],
+    schedule_inputs: dict[str, tuple[str, bytes | Path]],
     calculation_timeout_seconds: float = 3600.0,
 ) -> tuple[Path, Path, dict[str, Any]]:
     """Create updated copies for the selected one-to-twenty workbooks in one ZIP.
@@ -905,7 +909,10 @@ def create_update_zip(
             )
 
             input_path = work_dir / f"input_{index:02d}_{role}{suffix}"
-            input_path.write_bytes(content)
+            if isinstance(content, Path):
+                shutil.copyfile(content, input_path)
+            else:
+                input_path.write_bytes(content)
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             output_name = f"{index:02d}_{Path(safe_name).stem}_UPDATED_{timestamp}{suffix}"
             output_path = work_dir / output_name

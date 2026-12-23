@@ -24,6 +24,7 @@ HOP_BY_HOP = {
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
     "te", "trailers", "transfer-encoding", "upgrade",
 }
+CHUNK_SIZE = 1024 * 1024
 
 
 def resource_path(relative: str) -> Path:
@@ -58,8 +59,11 @@ class LocalAppHandler(SimpleHTTPRequestHandler):
         }
 
     def _proxy(self) -> None:
-        length = int(self.headers.get("Content-Length", "0") or "0")
-        body = self.rfile.read(length) if length else None
+        length_header = self.headers.get("Content-Length")
+        if length_header is None and self.headers.get("Transfer-Encoding") is not None:
+            self.send_error(411, "Length Required")
+            return
+        length = int(length_header or "0")
         headers = {
             key: value
             for key, value in self.headers.items()
@@ -67,7 +71,26 @@ class LocalAppHandler(SimpleHTTPRequestHandler):
         }
         connection = http.client.HTTPConnection(HOST, API_PORT, timeout=600)
         try:
-            connection.request(self.command, self.path, body=body, headers=headers)
+            if length:
+                # Stream the request body to the backend in bounded chunks.
+                connection.putrequest(self.command, self.path)
+                for key, value in headers.items():
+                    if key.lower() != "content-length":
+                        connection.putheader(key, value)
+                connection.putheader("Transfer-Encoding", "chunked")
+                connection.endheaders()
+                remaining = length
+                while remaining:
+                    chunk = self.rfile.read(min(CHUNK_SIZE, remaining))
+                    if not chunk:
+                        raise OSError("request body terpotong")
+                    remaining -= len(chunk)
+                    connection.send(
+                        f"{len(chunk):X}\r\n".encode("ascii") + chunk + b"\r\n"
+                    )
+                connection.send(b"0\r\n\r\n")
+            else:
+                connection.request(self.command, self.path, body=None, headers=headers)
             response = connection.getresponse()
             self.send_response(response.status, response.reason)
             for key, value in response.getheaders():

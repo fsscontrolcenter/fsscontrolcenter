@@ -6,16 +6,19 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import re
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 import pandas as pd
 from openpyxl import Workbook, load_workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+
+logger = logging.getLogger(__name__)
 
 CANONICAL_COLUMNS = [
     "Date", "Vendor code", "Vendor name", "Receiving Area", "Delivery date",
@@ -113,21 +116,23 @@ def _find_header(rows: list[list[Any]]) -> int | None:
     return best_index if best_score >= MIN_HEADER_MATCH else None
 
 
-def _read_tsv(name: str, raw: bytes) -> ParsedInput:
+def _decode_tsv(raw: bytes, name: str) -> str:
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16")
+    for encoding in ("utf-8-sig", "cp1252", "latin-1"):
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    raise FSSBuildError(f"{name}: encoding file tidak dikenali.")
+
+
+def _read_tsv(name: str, raw: bytes | Path) -> ParsedInput:
+    if isinstance(raw, Path):
+        raw = raw.read_bytes()
     if not raw.strip():
         raise FSSBuildError(f"{name}: file kosong.")
-    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-        decoded = raw.decode("utf-16")
-    else:
-        decoded = None
-        for encoding in ("utf-8-sig", "cp1252", "latin-1"):
-            try:
-                decoded = raw.decode(encoding)
-                break
-            except UnicodeDecodeError:
-                continue
-        if decoded is None:
-            raise FSSBuildError(f"{name}: encoding file tidak dikenali.")
+    decoded = _decode_tsv(raw, name)
     lines = [line for line in decoded.splitlines() if line.strip()]
     if not lines:
         raise FSSBuildError(f"{name}: file kosong.")
@@ -161,7 +166,7 @@ def _rows_to_frame_data(
     width = len(header)
     records: list[dict[str, Any]] = []
     for source_row, row in enumerate(rows[header_idx + 1 :], start=header_idx + 2):
-        if not any(_cell_text(v) for v in row):
+        if not _row_has_data(row):
             continue
         if len(row) > width and any(_cell_text(v) for v in row[width:]):
             raise FSSBuildError(
@@ -184,26 +189,47 @@ def _rows_to_frame_data(
     return records, is_forecast, header_idx + 1, sheet, warnings
 
 
-def _read_excel(name: str, raw: bytes) -> ParsedInput:
+def _row_has_data(row: Iterable[Any]) -> bool:
+    return any(_cell_text(value) for value in row)
+
+
+def _read_excel(name: str, raw: bytes | Path) -> ParsedInput:
     try:
-        wb = load_workbook(io.BytesIO(raw), read_only=True, data_only=True, keep_vba=False)
+        wb = load_workbook(raw if isinstance(raw, Path) else io.BytesIO(raw), read_only=True, data_only=True, keep_vba=False)
     except Exception as exc:
         raise FSSBuildError(f"{name}: workbook tidak dapat dibuka; pastikan file Excel tidak rusak.") from exc
     candidates = []
     try:
+        header_candidates: list[tuple[str, int]] = []
         for ws in wb.worksheets:
             try:
                 ws.reset_dimensions()
             except Exception:
                 pass
-            rows = [[_cell_text(v) for v in row] for row in ws.iter_rows(values_only=True)]
-            if not any(any(cell for cell in row) for row in rows):
+            probe = [
+                [_cell_text(v) for v in row]
+                for row in ws.iter_rows(
+                    min_row=1,
+                    max_row=HEADER_SCAN_LIMIT,
+                    values_only=True,
+                )
+            ]
+            if not any(any(cell for cell in row) for row in probe):
                 continue
-            idx = _find_header(rows)
-            if idx is None:
-                continue
+            idx = _find_header(probe)
+            if idx is not None:
+                header_candidates.append((ws.title, idx))
+
+        # Only sheets with an FSS-like header are read in full.
+        for title, idx in header_candidates:
+            ws = wb[title]
             try:
-                parsed = _rows_to_frame_data(name, rows, idx, ws.title)
+                ws.reset_dimensions()
+            except Exception:
+                pass
+            rows = [[_cell_text(v) for v in row] for row in ws.iter_rows(values_only=True)]
+            try:
+                parsed = _rows_to_frame_data(name, rows, idx, title)
             except FSSBuildError:
                 # If a header-like row is found but invalid, retain the diagnostic rather than silently selecting another sheet.
                 continue
@@ -219,8 +245,9 @@ def _read_excel(name: str, raw: bytes) -> ParsedInput:
     return result
 
 
-def _read_input(name: str, raw: bytes) -> ParsedInput:
-    if len(raw) > MAX_FILE_SIZE_BYTES:
+def _read_input(name: str, raw: bytes | Path) -> ParsedInput:
+    size_bytes = raw.stat().st_size if isinstance(raw, Path) else len(raw)
+    if size_bytes > MAX_FILE_SIZE_BYTES:
         raise FSSBuildError(f"{name}: ukuran file melebihi 50 MB.")
     ext = Path(name).suffix.lower()
     if ext == ".tsv":
@@ -228,6 +255,154 @@ def _read_input(name: str, raw: bytes) -> ParsedInput:
     if ext in (".xlsx", ".xlsm"):
         return _read_excel(name, raw)
     raise FSSBuildError(f"{name}: format belum didukung. Gunakan .tsv, .xlsx, atau .xlsm.")
+
+
+def _header_check(name: str, row: list[Any], header_row: int) -> dict[str, Any]:
+    header = [_cell_text(v) for v in row]
+    while header and not header[-1]:
+        header.pop()
+    mapping, unknown, duplicates = _map_header(header)
+    missing = [col for col in REQUIRED_FIRM_COLUMNS if col not in mapping.values()]
+    detected_type = "Forecast" if "Firm" in mapping.values() else "Firm"
+    duplicate_headers = sorted(set(duplicates))
+    problems = []
+    if duplicate_headers:
+        problems.append(f"{name}: header ganda/ambigu: {', '.join(duplicate_headers)}.")
+    if missing:
+        problems.append(f"{name}: kolom wajib tidak ditemukan: {', '.join(missing)}.")
+    warnings = []
+    if unknown and not problems:
+        warnings.append(f"{name}: kolom tidak dikenal tidak dimasukkan ke output: {', '.join(unknown)}.")
+    return {
+        "valid": not problems,
+        "detected_type": detected_type,
+        "column_count": len(header),
+        "missing_columns": missing,
+        "unknown_headers": unknown,
+        "duplicate_headers": duplicate_headers,
+        "row_preview": header,
+        "header_row": header_row,
+        "message": (
+            f"Header sesuai format {detected_type}. Isi data belum diperiksa."
+            if not problems else " ".join(problems)
+        ),
+        "warnings": warnings,
+    }
+
+
+def _scan_tsv_header(name: str, raw: bytes | Path) -> dict[str, Any]:
+    decoded = _decode_tsv(raw.read_bytes() if isinstance(raw, Path) else raw, name)
+    lines = [line for line in decoded.splitlines() if line.strip()]
+    if not lines:
+        raise FSSBuildError(f"{name}: file kosong.")
+    probe = lines[0]
+    delimiter = max(("\t", ";", ","), key=lambda d: probe.count(d))
+    if probe.count(delimiter) == 0:
+        raise FSSBuildError(f"{name}: pemisah kolom tidak dikenali; untuk saat ini gunakan TSV.")
+    rows = [[cell.strip() for cell in row] for row in csv.reader(io.StringIO(decoded), delimiter=delimiter)]
+    idx = _find_header(rows)
+    if idx is None:
+        raise FSSBuildError(f"{name}: header kolom FSS tidak ditemukan pada 30 baris pertama.")
+    return _header_check(name, rows[idx], idx + 1)
+
+
+def _scan_excel_header(name: str, raw: bytes | Path) -> dict[str, Any]:
+    try:
+        wb = load_workbook(raw if isinstance(raw, Path) else io.BytesIO(raw), read_only=True, data_only=True, keep_vba=False)
+    except Exception as exc:
+        raise FSSBuildError(f"{name}: workbook tidak dapat dibuka; pastikan file Excel tidak rusak.") from exc
+    try:
+        sheet_names = list(wb.sheetnames)
+        candidates: list[tuple[int, str, dict[str, Any]]] = []
+        invalid = None
+        for ws in wb.worksheets:
+            try:
+                ws.reset_dimensions()
+            except Exception:
+                pass
+            rows = [
+                [_cell_text(v) for v in row]
+                for row in ws.iter_rows(min_row=1, max_row=HEADER_SCAN_LIMIT, values_only=True)
+            ]
+            idx = _find_header(rows)
+            if idx is None:
+                continue
+            check = _header_check(name, rows[idx], idx + 1)
+            if not check["valid"]:
+                if invalid is None:
+                    invalid = check
+                continue
+            data_row_count = sum(
+                1
+                for row in ws.iter_rows(min_row=idx + 2, values_only=True)
+                if _row_has_data(row)
+            )
+            candidates.append((data_row_count, ws.title, check))
+        if not candidates:
+            result = invalid or {
+                "valid": False,
+                "detected_type": "Firm",
+                "column_count": 0,
+                "missing_columns": [],
+                "unknown_headers": [],
+                "duplicate_headers": [],
+                "row_preview": [],
+                "header_row": None,
+                "message": f"{name}: tidak ada worksheet dengan header FSS yang valid.",
+            }
+            result["warnings"] = []
+            result["sheets"] = sheet_names
+            return result
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        _, sheet_title, result = candidates[0]
+        result["header_sheet"] = sheet_title
+        result["sheets"] = sheet_names
+        if len(candidates) > 1:
+            result["warnings"].append(
+                f"{name}: lebih dari satu worksheet berisi tabel FSS; dipakai '{sheet_title}' karena jumlah barisnya terbanyak."
+            )
+        return result
+    finally:
+        wb.close()
+
+
+def validate_fss_upload(filename: str, raw: bytes | Path) -> dict[str, Any]:
+    """Validate FSS header with the exact rules used by build_fss."""
+    size_bytes = raw.stat().st_size if isinstance(raw, Path) else len(raw)
+    base: dict[str, Any] = {
+        "filename": filename,
+        "valid": False,
+        "size_bytes": size_bytes,
+        "detected_type": "Firm",
+        "column_count": 0,
+        "missing_columns": [],
+        "unknown_headers": [],
+        "duplicate_headers": [],
+        "row_preview": [],
+        "header_row": None,
+        "message": "",
+        "warnings": [],
+    }
+    if size_bytes > MAX_FILE_SIZE_BYTES:
+        return {**base, "message": f"{filename}: ukuran file melebihi 50 MB."}
+    if size_bytes == 0:
+        return {**base, "message": "File kosong."}
+    extension = Path(filename).suffix.lower()
+    if extension not in (".tsv", ".xlsx", ".xlsm"):
+        return {**base, "message": "Format tidak didukung. Gunakan .tsv, .xlsx, atau .xlsm."}
+    try:
+        if extension == ".tsv":
+            check = _scan_tsv_header(filename, raw)
+            check["format"] = "TSV"
+        else:
+            check = _scan_excel_header(filename, raw)
+            check["format"] = extension.lstrip(".").upper()
+        return {**base, **check}
+    except FSSBuildError as exc:
+        return {**base, "message": str(exc)}
+    except Exception:
+        logger.exception("Unexpected error validating FSS file %s", filename)
+        return {**base, "message": "File gagal dibaca. Periksa format atau kondisi file."}
 
 
 def _number_or_text(raw: Any, label: str, warnings: list[str], file_name: str, source_row: int):
@@ -296,11 +471,11 @@ def _sort_rows_by_delivery_date_and_period(
     )
 
 
-def build_fss(files: list[tuple[str, bytes]], release_date: str) -> tuple[bytes, dict[str, Any]]:
-    """Build an .xlsx workbook from uploaded (filename, bytes) pairs.
-
-    Returns (xlsx_bytes, summary). All processing happens in memory; input files are untouched.
-    """
+def _prepare_fss_rows(
+    files: list[tuple[str, bytes | Path]],
+    release_date: str,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    """Parse and normalize inputs once; both build and preview use this result."""
     if not files:
         raise FSSBuildError("Pilih minimal satu file Firm dan satu file Forecast.")
     if len(files) > 20:
@@ -369,6 +544,30 @@ def build_fss(files: list[tuple[str, bytes]], release_date: str) -> tuple[bytes,
     if duplicate_count:
         warnings.append(f"Ditemukan {duplicate_count} baris duplikat identik; tidak ada yang dihapus otomatis.")
 
+    metadata = {
+        "firm_files": firm_files,
+        "forecast_file": forecast_files[0],
+        "before_forecast": before_forecast,
+        "removed_rows": removed_rows,
+        "filled_firm": filled_firm,
+        "filled_forecast": filled_forecast,
+        "duplicate_count": duplicate_count,
+        "warnings": warnings,
+    }
+    return firm_rows, forecast_rows, metadata
+
+
+def build_fss(files: list[tuple[str, bytes | Path]], release_date: str) -> tuple[bytes, dict[str, Any]]:
+    """Build an .xlsx workbook from uploaded (filename, bytes or Path) pairs.
+
+    Returns (xlsx_bytes, summary). All processing happens in memory; input files are untouched.
+    """
+    firm_rows, forecast_rows, metadata = _prepare_fss_rows(files, release_date)
+    combined = firm_rows + forecast_rows
+    warnings = metadata["warnings"]
+    firm_files = metadata["firm_files"]
+    forecast_files = [metadata["forecast_file"]]
+
     wb = Workbook(write_only=True)
     ws = wb.create_sheet("Data FSS")
     ws.freeze_panes = "A2"
@@ -418,18 +617,19 @@ def build_fss(files: list[tuple[str, bytes]], release_date: str) -> tuple[bytes,
     finally:
         check_wb.close()
 
+    removed_rows = metadata["removed_rows"]
     summary = {
         "filename": f"{release_date}.xlsx",
         "firm_files": firm_files,
-        "forecast_file": forecast_files[0],
+        "forecast_file": metadata["forecast_file"],
         "firm_rows": len(firm_rows),
-        "forecast_rows_before_filter": before_forecast,
+        "forecast_rows_before_filter": metadata["before_forecast"],
         "forecast_rows_removed": len(removed_rows),
         "forecast_rows_after_filter": len(forecast_rows),
         "total_rows": len(combined),
-        "firm_periods_filled": filled_firm,
-        "forecast_periods_filled": filled_forecast,
-        "duplicate_rows_warned": duplicate_count,
+        "firm_periods_filled": metadata["filled_firm"],
+        "forecast_periods_filled": metadata["filled_forecast"],
+        "duplicate_rows_warned": metadata["duplicate_count"],
         "warnings": warnings[:100],
         "warnings_truncated": max(0, len(warnings) - 100),
         "removed_forecast_rows": [
@@ -441,3 +641,30 @@ def build_fss(files: list[tuple[str, bytes]], release_date: str) -> tuple[bytes,
         "removed_rows_truncated": max(0, len(removed_rows) - 5000),
     }
     return workbook_bytes, summary
+
+
+def preview_fss(
+    files: list[tuple[str, bytes | Path]],
+    release_date: str,
+) -> dict[str, Any]:
+    """Return a small Firm/Forecast sample without writing an Excel workbook."""
+    firm_rows, forecast_rows, _metadata = _prepare_fss_rows(files, release_date)
+    sample_per_type = 5
+    preview_rows = []
+    for kind, rows in (("Firm", firm_rows), ("Forecast", forecast_rows)):
+        for row in rows[:sample_per_type]:
+            values = [row.get(column) for column in CANONICAL_COLUMNS]
+            preview_rows.append({
+                "type": kind,
+                "values": ["" if value is None else value for value in values],
+            })
+    return {
+        "status": "ok",
+        "filename": f"{release_date}.xlsx",
+        "columns": OUTPUT_HEADERS,
+        "rows": preview_rows,
+        "preview_count": len(preview_rows),
+        "firm_rows": len(firm_rows),
+        "forecast_rows": len(forecast_rows),
+        "total_rows": len(firm_rows) + len(forecast_rows),
+    }

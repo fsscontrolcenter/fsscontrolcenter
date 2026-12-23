@@ -30,6 +30,7 @@ type SidebarProps = {
   activePage: PageKey
   onNavigate: (page: PageKey) => void
   isBackendOnline: boolean
+  isCollapsed: boolean
 }
 
 const menuItems: MenuItem[] = [
@@ -74,11 +75,18 @@ export default function Sidebar({
   activePage,
   onNavigate,
   isBackendOnline,
+  isCollapsed,
 }: SidebarProps) {
   return (
-    <aside className="sidebar">
+    <aside
+      id="primary-sidebar"
+      className={`sidebar ${isCollapsed ? 'is-collapsed' : ''}`}
+    >
       <div className="brand">
-        <div className="brand-logo">
+        <div
+          className="brand-logo"
+          title="FSS Control Center — Welding Department"
+        >
           <img src={wIconWhite} alt="FSS Control Center" />
         </div>
 
@@ -101,6 +109,9 @@ export default function Sidebar({
               className={`nav-item ${
                 activePage === item.id ? 'active' : ''
               }`}
+              aria-label={item.label}
+              aria-current={activePage === item.id ? 'page' : undefined}
+              title={item.label}
               onClick={() => onNavigate(item.id)}
             >
               <Icon size={19} strokeWidth={1.9} />
@@ -114,7 +125,12 @@ export default function Sidebar({
       </nav>
 
       <div className="sidebar-bottom">
-        <div className={`sidebar-status-icon ${isBackendOnline ? 'online' : 'offline'}`}>
+        <div
+          className={`sidebar-status-icon ${isBackendOnline ? 'online' : 'offline'}`}
+          role="img"
+          aria-label={isBackendOnline ? 'Backend aktif' : 'Backend terputus'}
+          title={isBackendOnline ? 'Backend aktif' : 'Backend terputus'}
+        >
           <Activity size={17} />
         </div>
 

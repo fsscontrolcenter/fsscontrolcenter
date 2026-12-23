@@ -1,22 +1,31 @@
 import json
+import logging
+import shutil
+import tempfile
+import uuid
 from urllib.parse import quote
 
 from fastapi import Form
 from fastapi.responses import StreamingResponse
 
-from app.services.fss_builder import build_fss, FSSBuildError
-import csv
-from collections import Counter
-from io import BytesIO, StringIO
+from app.services.fss_builder import (
+    build_fss,
+    preview_fss,
+    validate_fss_upload,
+    FSSBuildError,
+)
+from app.services.upload_storage import save_upload_to_temp
+from io import BytesIO
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
-from openpyxl import load_workbook
-from datetime import date, datetime, time
+from starlette.concurrency import run_in_threadpool
 from app.routers.schedule import router as schedule_router
 from app.routers.tanpa_rumus import router as tanpa_rumus_router
+
+logger = logging.getLogger("fss.main")
 
 
 # ============================================================
@@ -25,51 +34,6 @@ from app.routers.tanpa_rumus import router as tanpa_rumus_router
 
 MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024
 MAX_FILES = 20
-
-SUPPORTED_EXTENSIONS = {".tsv", ".xlsx", ".xlsm"}
-
-OUTPUT_COLUMNS = [
-    "Date",
-    "Vendor code",
-    "Vendor name",
-    "Receiving Area",
-    "Delivery date",
-    "delivery period",
-    "Firm",
-    "Classification",
-    "PO number",
-    "item",
-    "parts number",
-    "part name",
-    "order Quantity",
-]
-
-# Header Firm sama dengan header output, kecuali kolom Firm.
-FIRM_COLUMNS = [
-    column
-    for column in OUTPUT_COLUMNS
-    if column != "Firm"
-]
-
-# Normalisasi hanya untuk pencocokan header.
-# Nama header output tetap mengikuti OUTPUT_COLUMNS.
-HEADER_ALIASES = {
-    "date": "Date",
-    "vendor code": "Vendor code",
-    "vendor name": "Vendor name",
-    "receiving area": "Receiving Area",
-    "recieving area": "Receiving Area",
-    "delivery date": "Delivery date",
-    "delivery period": "delivery period",
-    "firm": "Firm",
-    "classification": "Classification",
-    "po number": "PO number",
-    "item": "item",
-    "parts number": "parts number",
-    "part name": "part name",
-    "parts name": "part name",
-    "order quantity": "order Quantity",
-}
 
 
 app = FastAPI(
@@ -108,170 +72,22 @@ def health_check():
 
 
 # ============================================================
-# PEMBACAAN HEADER
-# ============================================================
-
-def canonicalize_header(value):
-    """Mencocokkan header tanpa membedakan kapitalisasi/spasi."""
-
-    if value is None:
-        return None
-
-    normalized = " ".join(str(value).strip().split()).casefold()
-
-    if not normalized:
-        return None
-
-    return HEADER_ALIASES.get(normalized)
-
-
-def inspect_fss_header(header_values):
-    """
-    Memeriksa struktur header dan mengenali Firm/Forecast.
-    Belum memeriksa isi setiap baris data.
-    """
-
-    headers = [
-        str(value).strip() if value is not None else ""
-        for value in header_values
-    ]
-
-    # Abaikan sel kosong di ujung kanan.
-    while headers and not headers[-1]:
-        headers.pop()
-
-    canonical_headers = []
-    unknown_headers = []
-
-    for header in headers:
-        if not header:
-            continue
-
-        canonical = canonicalize_header(header)
-
-        if canonical is None:
-            unknown_headers.append(header)
-        else:
-            canonical_headers.append(canonical)
-
-    counts = Counter(canonical_headers)
-
-    duplicate_headers = sorted(
-        name
-        for name, count in counts.items()
-        if count > 1
-    )
-
-    # Berdasarkan spesifikasi:
-    # Forecast memiliki kolom Firm, sedangkan Firm tidak.
-    if "Firm" in canonical_headers:
-        file_type = "Forecast"
-        expected_columns = OUTPUT_COLUMNS
-    else:
-        file_type = "Firm"
-        expected_columns = FIRM_COLUMNS
-
-    missing_columns = [
-        column
-        for column in expected_columns
-        if column not in canonical_headers
-    ]
-
-    correct_column_count = len(headers) == len(expected_columns)
-
-    valid = (
-        correct_column_count
-        and not unknown_headers
-        and not duplicate_headers
-        and not missing_columns
-    )
-
-    if valid:
-        message = (
-            f"Header sesuai format {file_type}. "
-            "Isi data belum diperiksa."
-        )
-    else:
-        problems = []
-
-        if not correct_column_count:
-            problems.append(
-                f"Jumlah kolom {len(headers)}, "
-                f"seharusnya {len(expected_columns)} "
-                f"untuk format {file_type}."
-            )
-
-        if missing_columns:
-            problems.append(
-                "Header wajib tidak ditemukan: "
-                + ", ".join(missing_columns)
-                + "."
-            )
-
-        if unknown_headers:
-            problems.append(
-                "Header tidak dikenali: "
-                + ", ".join(unknown_headers)
-                + "."
-            )
-
-        if duplicate_headers:
-            problems.append(
-                "Header duplikat: "
-                + ", ".join(duplicate_headers)
-                + "."
-            )
-
-        message = " ".join(problems)
-
-    return {
-        "valid": valid,
-        "detected_type": file_type,
-        "column_count": len(headers),
-        "missing_columns": missing_columns,
-        "unknown_headers": unknown_headers,
-        "duplicate_headers": duplicate_headers,
-        "row_preview": headers,
-        "message": message,
-    }
-
-
-# ============================================================
-# PEMBACA TSV
-# ============================================================
-
-def read_tsv_header(content):
-    """Mencari baris pertama yang tidak kosong pada TSV."""
-
-    if content.startswith((b"\xff\xfe", b"\xfe\xff")):
-        text = content.decode("utf-16")
-    else:
-        try:
-            text = content.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            try:
-                text = content.decode("cp1252")
-            except UnicodeDecodeError:
-                text = content.decode("latin-1")
-
-    reader = csv.reader(
-        StringIO(text),
-        delimiter="\t",
-    )
-
-    for row_number, row in enumerate(reader, start=1):
-        if any(value.strip() for value in row):
-            while row and not row[-1].strip():
-                row.pop()
-
-            return row_number, row
-
-    return None, None
-
-
-# ============================================================
 # VALIDASI FILE FSS
 # ============================================================
+
+async def _save_fss_uploads(files: list[UploadFile], work_dir: Path) -> list[tuple[str, Path]]:
+    saved: list[tuple[str, Path]] = []
+    for file in files:
+        filename = file.filename or "file"
+        destination = work_dir / f"{uuid.uuid4().hex}_{Path(filename).name}"
+        try:
+            await save_upload_to_temp(file, destination, MAX_FILE_SIZE_BYTES)
+        except ValueError as exc:
+            raise FSSBuildError(f"{filename}: ukuran file melebihi 50 MB.") from exc
+        if destination.stat().st_size == 0:
+            raise FSSBuildError(f"{filename}: file kosong.")
+        saved.append((filename, destination))
+    return saved
 
 @app.post("/api/fss/validate")
 async def validate_fss_files(
@@ -287,175 +103,39 @@ async def validate_fss_files(
         )
 
     results = []
-
-    for file in files:
-        filename = file.filename or "file-tanpa-nama"
-        extension = Path(filename).suffix.lower()
-
+    with tempfile.TemporaryDirectory(prefix="fss_validate_") as temp_dir:
+        work_dir = Path(temp_dir)
         try:
-            if extension not in SUPPORTED_EXTENSIONS:
-                results.append({
-                    "filename": filename,
-                    "valid": False,
-                    "message": (
-                        "Format tidak didukung. "
-                        "Gunakan .tsv, .xlsx, atau .xlsm."
-                    ),
-                })
-                continue
-
-            content = await file.read(
-                MAX_FILE_SIZE_BYTES + 1
-            )
-
-            if len(content) > MAX_FILE_SIZE_BYTES:
-                results.append({
-                    "filename": filename,
-                    "valid": False,
-                    "message": "Ukuran file melebihi 50 MB.",
-                })
-                continue
-
-            if not content:
-                results.append({
-                    "filename": filename,
-                    "valid": False,
-                    "message": "File kosong.",
-                })
-                continue
-
-            # ------------------------------------------------
-            # TSV
-            # ------------------------------------------------
-
-            if extension == ".tsv":
-                header_row, header_values = read_tsv_header(
-                    content
-                )
-
-                if header_values is None:
+            for file in files:
+                filename = file.filename or "file-tanpa-nama"
+                destination = work_dir / f"{uuid.uuid4().hex}_{Path(filename).name}"
+                try:
+                    await save_upload_to_temp(file, destination, MAX_FILE_SIZE_BYTES)
+                    results.append(
+                        await run_in_threadpool(
+                            validate_fss_upload, filename, destination
+                        )
+                    )
+                except ValueError:
                     results.append({
                         "filename": filename,
                         "valid": False,
-                        "message": (
-                            "Tidak ditemukan baris header."
-                        ),
+                        "size_bytes": MAX_FILE_SIZE_BYTES + 1,
+                        "message": "Ukuran file melebihi 50 MB.",
+                        "warnings": [],
                     })
-                    continue
-
-                header_check = inspect_fss_header(
-                    header_values
-                )
-
-                results.append({
-                    "filename": filename,
-                    "format": "TSV",
-                    "size_bytes": len(content),
-                    "header_row": header_row,
-                    **header_check,
-                })
-
-                continue
-
-            # ------------------------------------------------
-            # EXCEL
-            # ------------------------------------------------
-
-            workbook = None
-
-            try:
-                workbook = load_workbook(
-                    BytesIO(content),
-                    read_only=True,
-                    data_only=False,
-                    keep_vba=(extension == ".xlsm"),
-                )
-
-                sheet_names = [
-                    sheet.title
-                    for sheet in workbook.worksheets
-                ]
-
-                header_values = None
-                header_row = None
-                header_sheet = None
-
-                # Cari baris pertama yang berisi nilai dalam
-                # 10 baris pertama worksheet.
-                for sheet in workbook.worksheets:
-                    for row_number, row in enumerate(
-                        sheet.iter_rows(
-                            min_row=1,
-                            max_row=10,
-                            min_col=1,
-                            max_col=30,
-                            values_only=True,
-                        ),
-                        start=1,
-                    ):
-                        values = list(row)
-
-                        if any(
-                            value is not None
-                            and str(value).strip()
-                            for value in values
-                        ):
-                            header_values = values
-
-                            while (
-                                header_values
-                                and header_values[-1] is None
-                            ):
-                                header_values.pop()
-
-                            header_row = row_number
-                            header_sheet = sheet.title
-                            break
-
-                    if header_values is not None:
-                        break
-
-                if header_values is None:
+                except Exception:
+                    logger.exception("Gagal memvalidasi file FSS: %s", filename)
                     results.append({
                         "filename": filename,
                         "valid": False,
-                        "message": (
-                            "Header tidak ditemukan pada "
-                            "10 baris pertama worksheet."
-                        ),
+                        "size_bytes": 0,
+                        "message": "File gagal dibaca. Periksa format atau kondisi file.",
+                        "warnings": [],
                     })
-                    continue
-
-                header_check = inspect_fss_header(
-                    header_values
-                )
-
-                results.append({
-                    "filename": filename,
-                    "format": extension.lstrip(".").upper(),
-                    "size_bytes": len(content),
-                    "sheets": sheet_names,
-                    "header_sheet": header_sheet,
-                    "header_row": header_row,
-                    **header_check,
-                })
-
-            finally:
-                if workbook is not None:
-                    workbook.close()
-
-        except Exception:
-            results.append({
-                "filename": filename,
-                "valid": False,
-                "message": (
-                    "File gagal dibaca. "
-                    "Periksa format atau kondisi file."
-                ),
-            })
-
         finally:
-            await file.close()
+            for file in files:
+                await file.close()
 
     valid_count = sum(
         1
@@ -513,17 +193,6 @@ def custom_openapi():
 
 app.openapi = custom_openapi
 
-def serialize_preview_value(value):
-    """Mengubah nilai Excel menjadi tipe data yang aman untuk JSON."""
-
-    if isinstance(value, (datetime, date, time)):
-        return value.isoformat()
-
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return value
-
-    return str(value)
-
 # ============================================================
 # PREVIEW DATA FSS
 # ============================================================
@@ -547,105 +216,17 @@ async def preview_fss_endpoint(
             detail=f"Maksimal {MAX_FILES} file dapat diproses sekaligus.",
         )
 
-    uploaded_files = []
+    work_dir = Path(tempfile.mkdtemp(prefix="fss_preview_"))
 
     try:
-        for file in files:
-            filename = file.filename or "file"
+        uploaded_files = await _save_fss_uploads(files, work_dir)
 
-            content = await file.read(MAX_FILE_SIZE_BYTES + 1)
-
-            if len(content) > MAX_FILE_SIZE_BYTES:
-                raise FSSBuildError(
-                    f"{filename}: ukuran file melebihi 50 MB."
-                )
-
-            if not content:
-                raise FSSBuildError(f"{filename}: file kosong.")
-
-            uploaded_files.append((filename, content))
-
-        # Gunakan proses utama agar hasil preview sama dengan hasil build.
-        workbook_bytes, summary = build_fss(
+        # Preview ringan: aturan parsing sama dengan build tanpa menulis workbook.
+        return await run_in_threadpool(
+            preview_fss,
             files=uploaded_files,
             release_date=release_date,
         )
-
-        workbook = load_workbook(
-            BytesIO(workbook_bytes),
-            read_only=True,
-            data_only=True,
-        )
-
-        try:
-            worksheet = workbook["Data FSS"]
-
-            headers = next(
-                worksheet.iter_rows(
-                    min_row=1,
-                    max_row=1,
-                    values_only=True,
-                )
-            )
-
-            firm_count = int(summary["firm_rows"])
-            forecast_count = int(summary["forecast_rows_after_filter"])
-
-            preview_rows = []
-            sample_per_type = 5
-
-            # Ambil maksimal 5 baris Firm.
-            firm_sample_count = min(firm_count, sample_per_type)
-
-            if firm_sample_count > 0:
-                for row in worksheet.iter_rows(
-                    min_row=2,
-                    max_row=1 + firm_sample_count,
-                    values_only=True,
-                ):
-                    preview_rows.append({
-                        "type": "Firm",
-                        "values": [
-                            serialize_preview_value(value)
-                            for value in row
-                        ],
-                    })
-
-            # Ambil maksimal 5 baris Forecast.
-            forecast_sample_count = min(
-                forecast_count,
-                sample_per_type,
-            )
-
-            if forecast_sample_count > 0:
-                forecast_start_row = 2 + firm_count
-
-                for row in worksheet.iter_rows(
-                    min_row=forecast_start_row,
-                    max_row=forecast_start_row + forecast_sample_count - 1,
-                    values_only=True,
-                ):
-                    preview_rows.append({
-                        "type": "Forecast",
-                        "values": [
-                            serialize_preview_value(value)
-                            for value in row
-                        ],
-                    })
-
-            return {
-                "status": "ok",
-                "filename": summary["filename"],
-                "columns": list(headers),
-                "rows": preview_rows,
-                "preview_count": len(preview_rows),
-                "firm_rows": firm_count,
-                "forecast_rows": forecast_count,
-                "total_rows": summary["total_rows"],
-            }
-
-        finally:
-            workbook.close()
 
     except FSSBuildError as exc:
         raise HTTPException(
@@ -657,6 +238,7 @@ async def preview_fss_endpoint(
         raise
 
     except Exception as exc:
+        logger.exception("Gagal mengambil preview Data FSS")
         raise HTTPException(
             status_code=500,
             detail=(
@@ -666,6 +248,7 @@ async def preview_fss_endpoint(
         ) from exc
 
     finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
         for file in files:
             await file.close()
 
@@ -675,8 +258,6 @@ async def build_fss_endpoint(
     release_date: str = Form(...),
 ):
     """Gabungkan file Firm dan Forecast menjadi workbook Excel."""
-    from io import BytesIO
-
     if not files:
         raise HTTPException(
             status_code=400,
@@ -689,22 +270,13 @@ async def build_fss_endpoint(
             detail="Maksimal 20 file dapat diproses sekaligus.",
         )
 
-    uploaded_files = []
+    work_dir = Path(tempfile.mkdtemp(prefix="fss_build_"))
 
     try:
-        for file in files:
-            content = await file.read()
+        uploaded_files = await _save_fss_uploads(files, work_dir)
 
-            if not content:
-                raise FSSBuildError(
-                    f"{file.filename}: file kosong."
-                )
-
-            uploaded_files.append(
-                (file.filename or "file", content)
-            )
-
-        workbook_bytes, summary = build_fss(
+        workbook_bytes, summary = await run_in_threadpool(
+            build_fss,
             files=uploaded_files,
             release_date=release_date,
         )
@@ -761,6 +333,7 @@ async def build_fss_endpoint(
         raise
 
     except Exception as exc:
+        logger.exception("Gagal membangun Data FSS")
         raise HTTPException(
             status_code=500,
             detail=(
@@ -770,5 +343,6 @@ async def build_fss_endpoint(
         ) from exc
 
     finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
         for file in files:
             await file.close()

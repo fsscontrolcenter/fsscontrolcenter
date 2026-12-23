@@ -1,3 +1,5 @@
+import { API_BASE_URL } from './api'
+
 export type SCHFileRole = string
 
 export type SCHPreviewRow = Record<string, string | number | boolean | null>
@@ -94,8 +96,6 @@ export type SCHReconciliationResponse = {
   files: SCHReconciliationFile[]
   note: string
 }
-
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '')
 
 async function getErrorMessage(response: Response, fallback: string) {
   try {

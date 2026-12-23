@@ -38,7 +38,7 @@ export default function AboutPage({
       </section>
 
       {/* Pengenalan aplikasi */}
-      <section className="about-hero">
+      <section className="about-hero card-effect-overlay" data-card-effect>
         <div className="about-hero-content">
           <span className="about-kicker">
             FSS CONTROL CENTER
@@ -93,7 +93,7 @@ export default function AboutPage({
         </div>
 
         <div className="about-feature-grid">
-          <article className="about-feature-card">
+          <article className="about-feature-card card-effect-overlay" data-card-effect>
             <div className="about-feature-icon orange">
               <Files size={24} />
             </div>
@@ -118,7 +118,7 @@ export default function AboutPage({
             </button>
           </article>
 
-          <article className="about-feature-card">
+          <article className="about-feature-card card-effect-overlay" data-card-effect>
             <div className="about-feature-icon purple">
               <Workflow size={24} />
             </div>
@@ -158,7 +158,7 @@ export default function AboutPage({
           </p>
         </div>
 
-        <div className="about-principles">
+        <div className="about-principles card-effect-overlay" data-card-effect>
           <article className="about-principle-row">
             <div className="about-principle-icon">
               <ShieldCheck size={21} />
@@ -211,7 +211,7 @@ export default function AboutPage({
       </section>
 
       {/* Profil developer */}
-      <section className="about-developer-panel">
+      <section className="about-developer-panel card-effect-overlay" data-card-effect>
         <div className="about-developer-heading">
           <p className="eyebrow">DI BALIK APLIKASI</p>
 
@@ -224,7 +224,7 @@ export default function AboutPage({
           </p>
         </div>
 
-        <div className="about-developer-card">
+        <div className="about-developer-card card-effect-overlay" data-card-effect>
           <div className="about-developer-avatar">
             <Code2 size={45} />
           </div>
@@ -258,7 +258,7 @@ export default function AboutPage({
       </section>
 
       {/* Informasi versi */}
-      <section className="about-footer-card">
+      <section className="about-footer-card card-effect-overlay" data-card-effect>
         <div>
           <span className="about-footer-label">
             INFORMASI APLIKASI

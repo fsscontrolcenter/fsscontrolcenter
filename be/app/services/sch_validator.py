@@ -174,18 +174,24 @@ def _find_header(ws) -> tuple[int, dict[str, int]]:
     return best_row, best_map
 
 
-def inspect_sch_workbook(content: bytes, filename: str, role: str) -> dict[str, Any]:
+def inspect_sch_workbook(content: bytes | Path, filename: str, role: str) -> dict[str, Any]:
     """Validate one workbook and preview payload without changing the source."""
     extension = Path(filename).suffix.lower()
     if extension not in {".xlsx", ".xlsm"}:
         raise SCHValidationError("Format file harus .xlsx atau .xlsm.")
-    if not content:
-        raise SCHValidationError("File kosong.")
+    if isinstance(content, Path):
+        if content.stat().st_size == 0:
+            raise SCHValidationError("File kosong.")
+        workbook_source: Any = content
+    else:
+        if not content:
+            raise SCHValidationError("File kosong.")
+        workbook_source = BytesIO(content)
 
     workbook = None
     try:
         workbook = load_workbook(
-            BytesIO(content),
+            workbook_source,
             read_only=True,
             data_only=False,  # preserve formula text for helper-column inspection
             keep_vba=(extension == ".xlsm"),

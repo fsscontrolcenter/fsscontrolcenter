@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import {
   AlertCircle,
   CheckCircle2,
@@ -55,6 +55,13 @@ export default function UpdateSCHDataPage() {
   const [isUpdating, setIsUpdating] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const alertRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (error || success) {
+      alertRef.current?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [error, success])
   const [validation, setValidation] = useState<SCHValidationResponse | null>(null)
   const [preview, setPreview] = useState<SCHReconciliationResponse | null>(null)
 
@@ -69,6 +76,7 @@ export default function UpdateSCHDataPage() {
   }
 
   function handleMasterChange(file?: File) {
+    if (isReviewing || isUpdating) return
     setMasterFile(file ?? null)
     clearProcessResults()
   }
@@ -76,6 +84,7 @@ export default function UpdateSCHDataPage() {
   function handleScheduleFilesChange(event: ChangeEvent<HTMLInputElement>) {
     const selected = Array.from(event.currentTarget.files ?? [])
     event.currentTarget.value = ''
+    if (isReviewing || isUpdating) return
 
     if (selected.length > MAX_SCHEDULE_FILES) {
       setError(`Maksimal ${MAX_SCHEDULE_FILES} workbook dapat dipilih sekaligus.`)
@@ -86,6 +95,7 @@ export default function UpdateSCHDataPage() {
   }
 
   function removeFile(indexToRemove: number) {
+    if (isReviewing || isUpdating) return
     setFiles((current) => current.filter((_, index) => index !== indexToRemove))
     clearProcessResults()
   }
@@ -119,7 +129,7 @@ export default function UpdateSCHDataPage() {
           `Validasi struktur selesai: ${structure.valid_files} dari ${selectedCount} workbook valid. ` +
           'Periksa pesan pada kartu file yang gagal; rekonsiliasi belum dijalankan.'
         )
-        task.complete('Validasi struktur selesai; periksa file yang belum valid.')
+        task.fail('Validasi struktur gagal; periksa file yang belum valid.')
         return
       }
 
@@ -135,7 +145,7 @@ export default function UpdateSCHDataPage() {
           `Rekonsiliasi selesai: ${reconciliation.valid_files} dari ${selectedCount} workbook berhasil dianalisis. ` +
           'Periksa pesan pada kartu file yang gagal.'
         )
-        task.complete('Rekonsiliasi selesai; periksa workbook yang belum berhasil dianalisis.')
+        task.fail('Rekonsiliasi gagal; periksa workbook yang belum berhasil dianalisis.')
         return
       }
 
@@ -144,7 +154,7 @@ export default function UpdateSCHDataPage() {
           `Master Data FSS memiliki ${formatNumber(reconciliation.master.ambiguous_rows)} baris ambigu. ` +
           'Update belum dapat dijalankan.'
         )
-        task.complete('Rekonsiliasi selesai; Data FSS master memiliki baris ambigu.')
+        task.fail('Rekonsiliasi selesai; Data FSS master memiliki baris ambigu.')
         return
       }
 
@@ -156,10 +166,11 @@ export default function UpdateSCHDataPage() {
       setReviewStage('complete')
       if (readyCount === selectedCount) {
         setSuccess(`Tinjauan backend selesai. ${selectedCount} workbook lolos validasi dan rekonsiliasi. Update siap dijalankan.`)
+        task.complete('Validasi dan rekonsiliasi Update Schedule selesai.')
       } else {
         setError(`Tinjauan backend selesai. ${readyCount} dari ${selectedCount} workbook siap; periksa konflik atau temuan pada hasil preview.`)
+        task.fail(`Tinjauan selesai; hanya ${readyCount} dari ${selectedCount} workbook siap.`)
       }
-      task.complete('Validasi dan rekonsiliasi Update Schedule selesai.')
     } catch (err) {
       setReviewStage('failed')
       const message = err instanceof Error ? err.message : 'Tinjauan pilihan gagal menghubungi backend.'
@@ -237,7 +248,7 @@ export default function UpdateSCHDataPage() {
         </div>
       </header>
 
-      <section className="update-sch-info">
+      <section className="update-sch-info card-effect-overlay" data-card-effect>
         <ShieldCheck size={19} />
         <div>
           <strong>{reviewStage === 'validating' ? 'Backend sedang memvalidasi struktur workbook' : reviewStage === 'reconciling' ? 'Struktur valid — backend sedang memeriksa order dan konflik' : reviewStage === 'complete' ? 'Tinjauan backend selesai' : reviewStage === 'failed' ? 'Tinjauan gagal' : 'Menunggu Tinjau Pilihan'}</strong>
@@ -255,7 +266,7 @@ export default function UpdateSCHDataPage() {
         </div>
       </section>
 
-      <section className="update-sch-section">
+      <section className="update-sch-section card-effect-overlay" data-card-effect>
         <div className="update-sch-section-heading">
           <div>
             <h2>1. Pilih Data FSS master</h2>
@@ -263,10 +274,11 @@ export default function UpdateSCHDataPage() {
           </div>
         </div>
 
-        <label className={`update-sch-file-card update-sch-master-card ${masterFile ? 'is-selected' : ''}`}>
+        <label className={`update-sch-file-card card-effect-overlay update-sch-master-card ${masterFile ? 'is-selected' : ''}`} data-card-effect>
           <input
             type="file"
             accept=".xlsx,.xlsm"
+            disabled={isReviewing || isUpdating}
             onChange={(event) => handleMasterChange(event.target.files?.[0])}
           />
           <div className="update-sch-file-icon">
@@ -281,7 +293,7 @@ export default function UpdateSCHDataPage() {
         </label>
       </section>
 
-      <section className="update-sch-section">
+      <section className="update-sch-section card-effect-overlay" data-card-effect>
         <div className="update-sch-section-heading">
           <div>
             <h2>2. Pilih workbook schedule</h2>
@@ -290,11 +302,12 @@ export default function UpdateSCHDataPage() {
           <span className="update-sch-count">{selectedCount}/{MAX_SCHEDULE_FILES}</span>
         </div>
 
-        <label className={`update-sch-file-card ${selectedCount ? 'is-selected' : ''}`}>
+        <label className={`update-sch-file-card card-effect-overlay ${selectedCount ? 'is-selected' : ''}`} data-card-effect>
           <input
             type="file"
             accept=".xlsx,.xlsm"
             multiple
+            disabled={isReviewing || isUpdating}
             onChange={handleScheduleFilesChange}
           />
           <div className="update-sch-file-icon">
@@ -302,8 +315,8 @@ export default function UpdateSCHDataPage() {
           </div>
           <div className="update-sch-file-copy">
             <strong>{selectedCount ? `${selectedCount} workbook dipilih` : 'Pilih workbook schedule'}</strong>
-            <span>{selectedCount ? 'Klik untuk mengganti daftar file' : 'Bisa pilih 1, 4, 5, 15, atau sampai 20 file sekaligus'}</span>
-            <small>XLSX/XLSM · Maksimal 50 MB per file</small>
+            <span>{selectedCount ? 'Klik untuk mengganti daftar file' : 'Bisa pilih 1 sampai 20 file sekaligus'}</span>
+            <small>XLSX/XLSM · Maksimal 100 MB per file</small>
           </div>
           <span className="update-sch-file-action">{selectedCount ? 'Ganti pilihan' : 'Pilih file'}</span>
         </label>
@@ -331,18 +344,20 @@ export default function UpdateSCHDataPage() {
           </div>
         )}
 
-        {error && (
-          <div className="update-sch-alert is-error">
-            <AlertCircle size={18} />
-            <span>{error}</span>
-          </div>
-        )}
-        {success && (
-          <div className="update-sch-alert is-success">
-            <CheckCircle2 size={18} />
-            <span>{success}</span>
-          </div>
-        )}
+        <div ref={alertRef}>
+          {error && (
+            <div className="update-sch-alert is-error" role="alert">
+              <AlertCircle size={18} />
+              <span>{error}</span>
+            </div>
+          )}
+          {success && (
+            <div className="update-sch-alert is-success" role="status">
+              <CheckCircle2 size={18} />
+              <span>{success}</span>
+            </div>
+          )}
+        </div>
 
         <div className="update-sch-actions">
           <button
@@ -359,7 +374,7 @@ export default function UpdateSCHDataPage() {
       </section>
 
       {validation && (
-        <section className="update-sch-results">
+        <section className="update-sch-results card-effect-overlay" data-card-effect>
           <div className="update-sch-section-heading">
             <div>
               <h2>3. Hasil validasi struktur</h2>
@@ -372,7 +387,7 @@ export default function UpdateSCHDataPage() {
 
           <div className="update-sch-result-grid">
             {validation.files.map((file, index) => (
-              <article className="update-sch-result-card" key={file.role}>
+              <article className="update-sch-result-card card-effect-overlay" data-card-effect key={file.role}>
                 <div className="update-sch-result-title">
                   <div>
                     <strong>{file.label || `Workbook ${index + 1}`}</strong>
@@ -410,7 +425,7 @@ export default function UpdateSCHDataPage() {
       )}
 
       {preview && (
-        <section className="update-sch-results">
+        <section className="update-sch-results card-effect-overlay" data-card-effect>
           <div className="update-sch-section-heading">
             <div>
               <h2>4. Preview rekonsiliasi</h2>
@@ -429,7 +444,7 @@ export default function UpdateSCHDataPage() {
               const counts = file.reconciliation?.counts ?? {}
               const statusClass = file.status === 'ready' ? 'is-valid' : file.status === 'blocked' ? 'is-blocked' : 'is-warning'
               return (
-                <article className="update-sch-recon-card" key={file.role}>
+                <article className="update-sch-recon-card card-effect-overlay" data-card-effect key={file.role}>
                   <div className="update-sch-recon-card-heading">
                     <div>
                       <strong>{file.label || `Workbook ${index + 1}`}</strong>
@@ -498,7 +513,7 @@ export default function UpdateSCHDataPage() {
               )
             })}
           </div>
-          <div className="update-sch-update-action">
+          <div className="update-sch-update-action card-effect-overlay" data-card-effect>
             <div>
               <strong>{canUpdate ? `Semua pemeriksaan ${selectedCount} workbook lolos. Update siap dijalankan.` : 'Update belum tersedia.'}</strong>
               <span>
