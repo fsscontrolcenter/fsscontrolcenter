@@ -121,6 +121,6 @@ Expected: tests pass, build exits successfully, and lint reports no errors.
 
 At `1440px`, `800px`, and `375px`, verify expanded and compact states, all retained icons, tooltips, page navigation, current-page marker, keyboard focus, backend status, and no horizontal overflow.
 
-- [ ] **Step 3: Review the final diff**
+- [x] **Step 3: Review the final diff**
 
 Confirm changes affect only shell appearance, sidebar presentation, regression tests, and this plan/spec. Leave all changes uncommitted.

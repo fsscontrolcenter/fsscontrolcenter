@@ -62,6 +62,7 @@ test('compact sidebar keeps the Welding logo, navigation, and backend status ico
   expectSourceMatch(sidebar, /role="img"[\s\S]*?aria-label=\{isBackendOnline \? 'Backend aktif' : 'Backend terputus'\}/, 'Backend status icon name is missing')
   expectSourceMatch(sidebar, /title=\{isBackendOnline \? 'Backend aktif' : 'Backend terputus'\}/, 'Backend icon tooltip is missing')
   expectSourceMatch(appCss, /\.sidebar-status-copy span\s*\{[^}]*color:\s*var\(--color-shell-muted\)/s, 'Backend description lost the readable muted token')
+  expectSourceMatch(topbar, /aria-label=\{isSidebarExpanded \? 'Perkecil sidebar' : 'Perluas sidebar'\}/, 'Sidebar toggle name is missing')
   expectSourceMatch(topbar, /aria-expanded=\{isSidebarExpanded\}/, 'Sidebar expanded state is missing')
   expectSourceMatch(topbar, /aria-controls="primary-sidebar"/, 'Sidebar toggle target is missing')
   expectSourceMatch(appCss, /\.sidebar\.is-collapsed\s*\{[^}]*flex-basis:\s*76px/s, 'Compact sidebar width is missing')
