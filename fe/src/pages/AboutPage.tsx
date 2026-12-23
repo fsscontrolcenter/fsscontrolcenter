@@ -20,7 +20,7 @@ export default function AboutPage({
   return (
     <main className="page-content about-page">
       {/* Header halaman */}
-      <section className="page-intro">
+      <header className="page-intro">
         <div>
           <p className="eyebrow">WELDING DEPARTMENT</p>
 
@@ -35,7 +35,7 @@ export default function AboutPage({
         <span className="about-version-badge">
           Versi 0.1.0 · Pengembangan
         </span>
-      </section>
+      </header>
 
       {/* Pengenalan aplikasi */}
       <section className="about-hero card-effect-overlay" data-card-effect>
@@ -45,8 +45,7 @@ export default function AboutPage({
           </span>
 
           <h2>
-            Pengolahan FSS yang lebih sederhana,
-            terstruktur, dan terukur.
+            Ruang kerja pengolahan FSS
           </h2>
 
           <p>
@@ -84,11 +83,10 @@ export default function AboutPage({
         <div className="about-section-heading">
           <p className="eyebrow">FITUR UTAMA</p>
 
-          <h2>Dua pekerjaan inti dalam satu aplikasi</h2>
+          <h2>Alur kerja FSS</h2>
 
           <p>
-            Aplikasi difokuskan pada dua proses utama agar
-            alur kerja mudah dipahami dan diperiksa.
+            Mulai dari master FSS, lanjutkan ke pembaruan schedule, lalu finalisasi workbook delivery.
           </p>
         </div>
 
@@ -140,6 +138,15 @@ export default function AboutPage({
             >
               Buka halaman Update
               <ArrowRight size={16} />
+            </button>
+          </article>
+          <article className="about-feature-card card-effect-overlay" data-card-effect>
+            <div className="about-feature-icon purple"><FileSpreadsheet size={24} aria-hidden="true" /></div>
+            <span className="about-feature-number">03</span>
+            <h3>Tanpa Rumus</h3>
+            <p>Finalisasi workbook MMKI dan CKD, termasuk output CKD per kelompok Receiving Area.</p>
+            <button type="button" className="about-feature-link" onClick={() => onNavigate('tanpa-rumus')}>
+              Buka halaman Tanpa Rumus <ArrowRight size={16} aria-hidden="true" />
             </button>
           </article>
         </div>

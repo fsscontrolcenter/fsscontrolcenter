@@ -6,6 +6,7 @@ import {
   FileSpreadsheet,
   Files,
   FolderOpen,
+  Layers,
   RefreshCw,
   Server,
 } from 'lucide-react'
@@ -14,6 +15,9 @@ import Sidebar, { type PageKey } from './components/Sidebar'
 import Topbar from './components/Topbar'
 import GlobalTaskList from './components/GlobalTaskList'
 import CardEffects from './components/CardEffects'
+import FSSOrderChart from './components/FSSOrderChart'
+import ProcessBadge from './components/ProcessBadge'
+import TableRegion from './components/TableRegion'
 import BuildFSSPage from './pages/BuildFSSPage'
 import SummaryCard, {
   type SummaryCardProps,
@@ -69,13 +73,21 @@ const pageDetails: Record<
   },
 }
 
+const workflows = [
+  { page: 'build', icon: Files, description: 'Gabungkan file Firm dan Forecast menjadi satu master Excel.' },
+  { page: 'update', icon: RefreshCw, description: 'Tinjau rekonsiliasi dan perbarui workbook schedule.' },
+  { page: 'tanpa-rumus', icon: Layers, description: 'Finalisasi workbook MMKI dan CKD berdasarkan pilihan output.' },
+] as const
+
 // Halaman Dashboard.
 function DashboardPage({
   onNavigate,
   isBackendOnline,
+  isActive,
 }: {
   onNavigate: (page: PageKey) => void
   isBackendOnline: boolean
+  isActive: boolean
 }) {
   const history = useSyncExternalStore(
     subscribeTaskStatus,
@@ -89,7 +101,7 @@ function DashboardPage({
     {
       tag: 'MASTER',
       label: 'Master FSS terakhir',
-      value: lastBuild ? 'Master tersedia' : 'Master belum tersedia',
+      value: lastBuild ? 'Build master berhasil' : 'Belum ada build master',
       note: lastBuild
         ? `${formatTaskTime(lastBuild.startedAt)} · ${lastBuild.message ?? ''}`
         : 'Jalankan Build Data FSS untuk membuat master.',
@@ -109,61 +121,40 @@ function DashboardPage({
   ]
 
   return (
-    <main className="page-content">
-      <section className="page-intro">
+    <main className="page-content dashboard-page">
+      <header className="page-intro">
         <div>
           <p className="eyebrow">WELDING DEPARTMENT</p>
 
           <h1>Dashboard</h1>
 
           <p className="page-description">
-            Pantau kesiapan aplikasi dan mulai pekerjaan FSS dari sini.
+            Pantau status operasi, tinjau aktivitas terbaru, dan mulai pengolahan workbook.
           </p>
         </div>
-      </section>
+      </header>
 
-      <section className="card-effect" data-card-effect>
-        <div className="welcome-banner card-effect-face">
-          <span className="card-effect-visual" aria-hidden="true" />
-          <div className="welcome-content">
-            <p className="banner-eyebrow">WORKSPACE OVERVIEW</p>
-
-            <h2>Semua proses FSS, dalam satu tempat.</h2>
-
-            <p>
-              Gabungkan data customer dan perbarui schedule Excel
-              tanpa copy-paste manual.
-            </p>
-          </div>
-
-          <div className="banner-mark">
-            <FileSpreadsheet size={44} strokeWidth={1.5} />
-          </div>
+      {/* Kartu dibuat otomatis berdasarkan data dashboardStats. */}
+      <section aria-labelledby="dashboard-status-title">
+        <div className="section-heading">
+          <h2 id="dashboard-status-title">Status operasi</h2>
+        </div>
+        <div className="status-grid">
+          <SummaryCard
+            tag="SISTEM"
+            label="Backend lokal"
+            value={isBackendOnline ? 'Backend aktif' : 'Backend belum terhubung'}
+            note={isBackendOnline ? 'API merespons dengan baik.' : 'Periksa apakah server backend berjalan.'}
+            icon={Server}
+            variant={isBackendOnline ? 'orange' : 'gray'}
+          />
+          {stats.map((stat) => (
+            <SummaryCard key={stat.tag} {...stat} />
+          ))}
         </div>
       </section>
 
-      {/* Kartu dibuat otomatis berdasarkan data dashboardStats. */}
-      <section
-        className="status-grid"
-        aria-label="Status aplikasi"
-      >
-        {stats.map((stat) => (
-          <SummaryCard key={stat.tag} {...stat} />
-        ))}
-
-        <SummaryCard
-          tag="SISTEM"
-          label="Backend lokal"
-            value={isBackendOnline ? 'Backend aktif' : 'Backend belum terhubung'}
-            note={
-            isBackendOnline
-              ? 'API merespons dengan baik.'
-              : 'Periksa apakah server backend berjalan.'
-          }
-          icon={Server}
-          variant={isBackendOnline ? 'orange' : 'gray'}
-        />        
-      </section>
+      <FSSOrderChart active={isActive} />
 
       <section className="work-section">
         <div className="section-heading">
@@ -175,69 +166,26 @@ function DashboardPage({
         </div>
 
         <div className="action-grid">
-          <button
-            type="button"
-            className="action-card card-effect"
-            data-card-effect
-            onClick={() => onNavigate('build')}
-          >
-            <div className="action-card-surface card-effect-face">
-              <span className="card-effect-visual" aria-hidden="true" />
-              <div className="action-icon icon-orange">
-                <Files size={23} />
-              </div>
-
-              <div className="action-copy">
-                <span className="action-kicker">PROSES 01</span>
-
-                <h3>Build Data FSS</h3>
-
-                <p>
-                  Gabungkan file Firm dan Forecast menjadi
-                  satu master Excel.
-                </p>
-
-                <span className="action-link">
-                  Buka fitur <ArrowRight size={16} />
+          {workflows.map(({ page, icon: Icon, description }, index) => (
+            <button key={page} type="button" className="action-card card-effect" data-card-effect onClick={() => onNavigate(page)}>
+              <span className="action-card-surface card-effect-face">
+                <span className="card-effect-visual" aria-hidden="true" />
+                <span className={`action-icon ${page === 'build' ? 'icon-orange' : page === 'update' ? 'icon-purple' : 'icon-gray'}`}>
+                  <Icon size={20} aria-hidden="true" />
                 </span>
-              </div>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            className="action-card card-effect"
-            data-card-effect
-            onClick={() => onNavigate('update')}
-          >
-            <div className="action-card-surface card-effect-face">
-              <span className="card-effect-visual" aria-hidden="true" />
-              <div className="action-icon icon-purple">
-                <RefreshCw size={23} />
-              </div>
-
-              <div className="action-copy">
-                <span className="action-kicker">PROSES 02</span>
-
-                <h3>Update Schedule DATA</h3>
-
-                <p>
-                  Perbarui data FSS dan tinjau perubahan
-                  pada workbook schedule.
-                </p>
-
-                <span className="action-link">
-                  Buka fitur <ArrowRight size={16} />
+                <span className="action-copy">
+                  <span className="action-kicker">PROSES 0{index + 1}</span>
+                  <strong>{pageDetails[page].title}</strong>
+                  <span>{description}</span>
+                  <span className="action-link">Buka fitur <ArrowRight size={16} aria-hidden="true" /></span>
                 </span>
-              </div>
-            </div>
-          </button>
+              </span>
+            </button>
+          ))}
         </div>
       </section>
 
-      <section className="card-effect activity-panel-target" data-card-effect>
-        <div className="activity-panel card-effect-face">
-          <span className="card-effect-visual" aria-hidden="true" />
+      <section className="activity-panel card-effect-overlay" data-card-effect>
           <div className="section-heading">
             <div>
               <h2>Aktivitas terbaru</h2>
@@ -268,14 +216,14 @@ function DashboardPage({
               </p>
             </div>
           ) : (
-            <div className="history-table-wrap">
+            <TableRegion className="history-table-wrap" label="Aktivitas terbaru">
               <table className="history-table">
                 <thead>
                   <tr>
-                    <th>Waktu</th>
-                    <th>Proses</th>
-                    <th>Status</th>
-                    <th>Keterangan</th>
+                    <th scope="col">Waktu</th>
+                    <th scope="col">Proses</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Keterangan</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -283,15 +231,14 @@ function DashboardPage({
                     <tr key={task.id}>
                       <td>{formatTaskTime(task.startedAt)}</td>
                       <td>{task.feature}</td>
-                      <td>{task.status === 'completed' ? 'Berhasil' : 'Gagal'}</td>
+                      <td><ProcessBadge status={task.status} /></td>
                       <td>{task.message || task.stage}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableRegion>
           )}
-        </div>
       </section>
     </main>
   )
@@ -367,7 +314,7 @@ export default function App() {
 
         <GlobalTaskList />
 
-        {visitedPages.has('dashboard') && <div hidden={activePage !== 'dashboard'}><DashboardPage onNavigate={navigateToPage} isBackendOnline={isBackendOnline} /></div>}
+        {visitedPages.has('dashboard') && <div hidden={activePage !== 'dashboard'}><DashboardPage onNavigate={navigateToPage} isBackendOnline={isBackendOnline} isActive={activePage === 'dashboard'} /></div>}
         {visitedPages.has('build') && <div hidden={activePage !== 'build'}><BuildFSSPage /></div>}
         {visitedPages.has('update') && <div hidden={activePage !== 'update'}><UpdateSCHDataPage /></div>}
         {visitedPages.has('tanpa-rumus') && <div hidden={activePage !== 'tanpa-rumus'}><TanpaRumusPage /></div>}

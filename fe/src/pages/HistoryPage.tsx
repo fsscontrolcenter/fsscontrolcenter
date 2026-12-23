@@ -1,8 +1,12 @@
 import { useSyncExternalStore } from 'react'
 import { Clock3, FolderOpen } from 'lucide-react'
+import ElapsedDuration from '../components/ElapsedDuration'
+import ProcessBadge from '../components/ProcessBadge'
+import TableRegion from '../components/TableRegion'
 import {
   formatTaskTime,
   getTaskHistorySnapshot,
+  getTaskStatusSnapshot,
   subscribeTaskStatus,
   type AppTask,
 } from '../services/taskStatus'
@@ -17,59 +21,53 @@ function formatDuration(task: AppTask): string {
   return `${minutes} menit ${seconds % 60} detik`
 }
 
-function statusLabel(status: AppTask['status']): string {
-  return status === 'completed' ? 'Berhasil' : 'Gagal'
-}
-
-function statusClass(status: AppTask['status']): string {
-  return status === 'completed' ? 'history-status-berhasil' : 'history-status-gagal'
-}
-
 export default function HistoryPage() {
   const history = useSyncExternalStore(
     subscribeTaskStatus,
     getTaskHistorySnapshot,
     getTaskHistorySnapshot,
   )
+  const tasks = useSyncExternalStore(subscribeTaskStatus, getTaskStatusSnapshot, getTaskStatusSnapshot)
+  const runningTasks = tasks.filter((task) => task.status === 'running')
+  const rows = [...runningTasks, ...history]
 
   return (
     <main className="page-content">
-      <section className="page-intro">
+      <header className="page-intro">
         <div>
           <p className="eyebrow">WELDING DEPARTMENT</p>
           <h1>Riwayat Proses</h1>
-          <p className="page-description">Catatan aktivitas proses yang telah dijalankan.</p>
+          <p className="page-description">Pantau pekerjaan aktif dan hasil proses sebelumnya.</p>
         </div>
-      </section>
+      </header>
 
       <section className="history-panel card-effect-overlay" data-card-effect>
         <div className="history-panel-heading">
           <h2>Riwayat proses lokal</h2>
           <p>
-            Proses yang sudah selesai disimpan di browser ini.
-            Maksimal 100 catatan terakhir yang disimpan.
+            Proses aktif muncul di atas. Browser ini menyimpan maksimal 100 hasil terakhir.
           </p>
         </div>
-        {history.length === 0 ? (
+        {rows.length === 0 ? (
           <div className="history-empty">
             <FolderOpen size={28} />
             <strong>Belum ada riwayat proses</strong>
             <span>Aktivitas muncul setelah proses Build FSS, Update Schedule, atau Tanpa Rumus selesai.</span>
           </div>
         ) : (
-          <div className="history-table-wrap">
+          <TableRegion className="history-table-wrap" label="Riwayat proses lokal">
             <table className="history-table">
               <thead>
                 <tr>
-                  <th>Waktu mulai</th>
-                  <th>Proses</th>
-                  <th>Status</th>
-                  <th>Durasi</th>
-                  <th>Keterangan</th>
+                  <th scope="col">Waktu mulai</th>
+                  <th scope="col">Proses</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" className="numeric-cell">Durasi</th>
+                  <th scope="col">Keterangan</th>
                 </tr>
               </thead>
               <tbody>
-                {history.map((task) => (
+                {rows.map((task) => (
                   <tr key={task.id}>
                     <td>
                       <div className="history-date">
@@ -83,18 +81,16 @@ export default function HistoryPage() {
                         <span>{task.feature}</span>
                       </div>
                     </td>
-                    <td>
-                      <span className={`history-status ${statusClass(task.status)}`}>
-                        {statusLabel(task.status)}
-                      </span>
+                    <td><ProcessBadge status={task.status} /></td>
+                    <td className="numeric-cell">
+                      {task.status === 'running' ? <ElapsedDuration startedAt={task.startedAt} active /> : formatDuration(task)}
                     </td>
-                    <td>{formatDuration(task)}</td>
                     <td>{task.message || task.stage}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableRegion>
         )}
       </section>
     </main>

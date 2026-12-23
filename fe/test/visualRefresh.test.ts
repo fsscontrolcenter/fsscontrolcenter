@@ -9,6 +9,8 @@ const topbar = readFileSync(new URL('../src/components/Topbar.tsx', import.meta.
 const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
 const summaryCard = readFileSync(new URL('../src/components/SummaryCard.tsx', import.meta.url), 'utf8')
 const buildPage = readFileSync(new URL('../src/pages/BuildFSSPage.tsx', import.meta.url), 'utf8')
+const apiService = readFileSync(new URL('../src/services/api.ts', import.meta.url), 'utf8')
+const fssOrderChart = readFileSync(new URL('../src/components/FSSOrderChart.tsx', import.meta.url), 'utf8')
 const updatePage = readFileSync(new URL('../src/pages/UpdateSCHDataPage.tsx', import.meta.url), 'utf8')
 const tanpaPage = readFileSync(new URL('../src/pages/TanpaRumusPage.tsx', import.meta.url), 'utf8')
 const historyPage = readFileSync(new URL('../src/pages/HistoryPage.tsx', import.meta.url), 'utf8')
@@ -22,7 +24,7 @@ const expectSourceMatch = (source: string, pattern: RegExp, message: string) => 
   assert.ok(pattern.test(source), message)
 }
 
-test('shell tokens keep FSS orange primary and share warm surfaces', () => {
+test('workspace tokens keep FSS orange primary and share neutral surfaces', () => {
   for (const token of [
     '--color-canvas:',
     '--color-surface:',
@@ -31,6 +33,12 @@ test('shell tokens keep FSS orange primary and share warm surfaces', () => {
     '--color-secondary:',
     '--radius-card:',
     '--shadow-panel:',
+    '--color-surface: #fffdfa;',
+    '--color-text:',
+    '--color-muted:',
+    '--color-success:',
+    '--color-warning:',
+    '--color-danger:',
   ]) {
     assert.ok(globalCss.includes(token), `Missing global design token: ${token}`)
   }
@@ -75,15 +83,69 @@ test('compact top bar hides workspace prefix but keeps page title', () => {
   expectSourceMatch(appCss, /@media\s*\(max-width:\s*480px\)\s*\{[\s\S]*?\.breadcrumb-workspace\s*\{[^}]*display:\s*none/s, 'Workspace prefix stays visible on compact screens')
 })
 
-test('Dashboard surfaces keep stationary effect targets around visual faces', () => {
-  expectSourceMatch(app, /import CardEffects from '\.\/components\/CardEffects'/, 'CardEffects is not imported')
-  expectSourceMatch(app, /<CardEffects\s*\/>/, 'CardEffects is not mounted')
-  expectSourceMatch(app, /className="card-effect" data-card-effect/, 'Dashboard targets are missing')
-  expectSourceMatch(app, /className="action-card card-effect"\s+data-card-effect/, 'Workflow buttons lack card targets')
-  expectSourceMatch(app, /className="activity-panel card-effect-face"/, 'Activity surface lacks its visual face')
-  expectSourceMatch(summaryCard, /className="card-effect" data-card-effect/, 'Summary target is missing')
-  expectSourceMatch(summaryCard, /className="stat-card card-effect-face"/, 'Summary surface lacks its visual face')
-  expectSourceMatch(app, /className="card-effect-visual" aria-hidden="true"/, 'Decorative layer is missing')
+test('workspace keeps card effects and in-progress workflow state', () => {
+  expectSourceMatch(app, /<CardEffects\s*\/>/, 'Card effects were removed')
+  expectSourceMatch(app, /action-card card-effect" data-card-effect/, 'Workflow shortcuts lost their card effects')
+  expectSourceMatch(summaryCard, /stat-card card-effect-face/, 'Summary card lost its visual face')
+  expectSourceMatch(app, /<GlobalTaskList\s*\/>/, 'Global process banner was removed')
+  for (const page of ['build', 'update', 'tanpa-rumus']) {
+    assert.ok(app.includes(`visitedPages.has('${page}') && <div hidden={activePage !== '${page}'}`), `${page} no longer retains its state`)
+  }
+})
+
+test('wide tables expose a named keyboard scroll region', () => {
+  for (const source of [app, buildPage, historyPage, tanpaPage]) {
+    expectSourceMatch(source, /<TableRegion\b[^>]*label="[^"]+"/, 'Table scroll region has no accessible name')
+  }
+})
+
+test('process notifications stay compact and visible during page scroll', () => {
+  const rules = appCss.match(/\.global-task-list\s*\{([^}]+)\}/)?.[1]
+  assert.ok(rules, 'Global notification layout is missing')
+  expectSourceMatch(rules, /position:\s*fixed/, 'Page scrolling hides the process notifications')
+  expectSourceMatch(rules, /inset-inline-end:\s*var\(--shell-inset\)/, 'Process notifications are not aligned to the right')
+  expectSourceMatch(rules, /max-block-size:[^;]+;[\s\S]*overflow:\s*auto/, 'Concurrent notifications can overflow the viewport')
+})
+
+test('sidebar animates its flex width only when motion is allowed', () => {
+  expectSourceMatch(appCss, /@media \(min-width: 801px\) and \(prefers-reduced-motion: no-preference\)\s*\{\s*\.sidebar\s*\{[^}]*transition:[^;]*flex-basis/s, 'Desktop sidebar width snaps')
+})
+
+test('workflow loading states share a morph indicator', () => {
+  for (const source of [buildPage, updatePage, tanpaPage]) {
+    expectSourceMatch(source, /<ProcessingIndicator\b/, 'Workflow lacks the shared loading indicator')
+    assert.ok(!/className="(?:update-sch-)?spin"/.test(source), 'Workflow still uses a spinning indicator')
+  }
+  expectSourceMatch(appCss, /@keyframes processing-morph/, 'Shared indicator does not morph')
+})
+
+test('dashboard shows weekly Firm and Forecast order quantity from build history', () => {
+  expectSourceMatch(app, /<FSSOrderChart active=\{isActive\} \/>/, 'Dashboard does not render the order quantity chart')
+  expectSourceMatch(app, /isActive=\{activePage === 'dashboard'\}/, 'Chart does not refresh when returning to Dashboard')
+  expectSourceMatch(apiService, /\/api\/fss\/build-history\?limit=/, 'Build history API client is missing')
+  expectSourceMatch(fssOrderChart, /getFSSBuildHistory\(12, controller\.signal\)/, 'Chart does not load build history')
+  expectSourceMatch(fssOrderChart, /getWeeklyOrderQuantitySeries\(history, CHART_WEEKS\)/, 'Chart does not group builds by week')
+  expectSourceMatch(fssOrderChart, /role="img" aria-label=\{chartLabel\}/, 'Chart has no accessible summary')
+  expectSourceMatch(fssOrderChart, /qty-chart-line firm/, 'Chart is not a Firm and Forecast line chart')
+  expectSourceMatch(fssOrderChart, /qty-chart-area firm[\s\S]*url\(#qtyFirmAreaGradient\)/, 'Chart has no orange area gradient')
+  const statusIndex = app.indexOf('dashboard-status-title')
+  const chartIndex = app.indexOf('<FSSOrderChart')
+  const workIndex = app.indexOf('className="work-section"')
+  assert.ok(statusIndex > 0 && chartIndex > statusIndex, 'Chart is not placed directly below Status operasi')
+  assert.ok(workIndex > chartIndex, 'Chart is not above Mulai pekerjaan')
+  expectSourceMatch(appCss, /\.qty-chart-scroll\s*\{[^}]*overflow-x:\s*auto/s, 'Chart can overflow compact viewports')
+  expectSourceMatch(appCss, /@media \(prefers-reduced-motion: no-preference\)\s*\{\s*\.qty-chart-line/s, 'Chart motion ignores reduced-motion preference')
+})
+
+test('every workspace page inherits the glass surface without blurring its content', () => {
+  expectSourceMatch(appCss, /\.page-content\s*\{[^}]*--color-surface:\s*var\(--color-glass-surface\)/s, 'Page panels do not inherit the glass surface')
+  expectSourceMatch(appCss, /\.sidebar,\s*\.topbar\s*\{[^}]*backdrop-filter:\s*blur\(/s, 'The shell lacks its frosted surface')
+})
+
+test('schedule pickers retain native focusable file inputs', () => {
+  assert.equal((updatePage.match(/<input\s+className="native-file-input"\s+type="file"/g) ?? []).length, 2)
+  const updateCss = readFileSync(new URL('../src/pages/UpdateSCHDataPage.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(updateCss, /\.update-sch-file-card input\s*\{[^}]*display:\s*none/)
 })
 
 test('shared card effects are pointer-gated, frame-limited, and reset on exit', () => {
@@ -102,7 +164,7 @@ test('shared card effects are pointer-gated, frame-limited, and reset on exit', 
 })
 
 test('decorative card face ignores pointers and action hover does not move target', () => {
-  expectSourceMatch(appCss, /\.card-effect-visual\s*\{[^}]*pointer-events:\s*none/s, 'Decorative layer can intercept interaction')
+  expectSourceMatch(appCss, /\.card-effect-visual,\s*\.card-effect-overlay::before\s*\{[^}]*pointer-events:\s*none/s, 'Decorative layer can intercept interaction')
   expectSourceMatch(appCss, /\.card-effect-face\s*\{[^}]*transform:\s*rotateX\(var\(--card-rotate-x/s, 'Visual face does not receive tilt')
   assert.doesNotMatch(appCss, /\.action-card:hover\s*\{[^}]*transform:/s)
 })
@@ -129,7 +191,6 @@ test('settings and About standalone cards use pointer-transparent overlay layers
   expectSourceMatch(aboutPage, /about-feature-card card-effect-overlay" data-card-effect/, 'About feature cards lack effects')
   expectSourceMatch(aboutPage, /about-developer-card card-effect-overlay" data-card-effect/, 'Developer card lacks effect')
   expectSourceMatch(aboutPage, /about-footer-card card-effect-overlay" data-card-effect/, 'About footer lacks effect')
-  expectSourceMatch(appCss, /\.card-effect-overlay::before\s*\{[^}]*pointer-events:\s*none/s, 'Shared overlay can intercept controls')
   expectSourceMatch(appCss, /\.card-effect-overlay\[data-card-active='true'\]::before/s, 'Overlay does not respond to active pointer')
 })
 
@@ -141,22 +202,20 @@ test('compact Build release-date card stacks controls to prevent overflow', () =
   )
 })
 
-test('premium shell separates espresso navigation from light cards', () => {
+test('graphite shell keeps orange navigation accents and existing states', () => {
   for (const token of [
-    '--color-canvas: #d8d5cf;',
-    '--color-shell: #514d48;',
-    '--color-shell-border: #716b64;',
-    '--color-shell-text: #f6f1eb;',
-    '--color-shell-muted: #ded8d0;',
+    '--color-shell: #3d4857;',
+    '--color-shell-border: #647286;',
+    '--color-shell-text: #f4f7fb;',
+    '--color-shell-muted: #e0e8f2;',
     '--color-shell-soft: rgba(255, 255, 255, 0.08);',
     '--color-shell-active: rgba(0, 0, 0, 0.08);',
-    '--color-surface: #fffdfa;',
   ]) {
-    assert.ok(globalCss.includes(token), `Missing premium shell token: ${token}`)
+    assert.ok(globalCss.includes(token), `Missing graphite shell token: ${token}`)
   }
 
-  expectSourceMatch(appCss, /\.sidebar\s*\{[^}]*background:\s*var\(--color-shell\)/s, 'Sidebar is not espresso')
-  expectSourceMatch(appCss, /\.topbar\s*\{[^}]*background:\s*var\(--color-shell\)/s, 'Top bar is not espresso')
+  expectSourceMatch(appCss, /\.sidebar\s*\{[^}]*background:\s*var\(--color-shell\)/s, 'Sidebar does not share the shell token')
+  expectSourceMatch(appCss, /\.topbar\s*\{[^}]*background:\s*var\(--color-shell\)/s, 'Topbar does not share the shell token')
   expectSourceMatch(appCss, /\.nav-item\.active\s*\{[^}]*background:\s*var\(--color-shell-active\)/s, 'Active menu surface is missing')
   expectSourceMatch(appCss, /\.nav-item\.active::before\s*\{[^}]*background:\s*var\(--color-primary\)/s, 'Active menu lost FSS orange')
   expectSourceMatch(appCss, /\.nav-item:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--color-primary\)/s, 'Menu focus indicator is missing')

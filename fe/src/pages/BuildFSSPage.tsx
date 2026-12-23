@@ -8,7 +8,6 @@ import {
   FileSpreadsheet,
   FileUp,
   Info,
-  RefreshCw,
   Trash2,
   X,
 } from 'lucide-react'
@@ -21,6 +20,8 @@ import {
   type FSSPreviewResponse,
 } from '../services/api'
 import { downloadBlob } from '../services/download'
+import TableRegion from '../components/TableRegion'
+import ProcessingIndicator from '../components/ProcessingIndicator'
 import {
   FSS_BUILD_TASK_FEATURE,
   FSS_PREVIEW_TASK_FEATURE,
@@ -306,7 +307,7 @@ export default function BuildFSSPage() {
 
   return (
     <main className="page-content build-page">
-      <section className="page-intro">
+      <header className="page-intro">
         <div>
           <p className="eyebrow">WELDING DEPARTMENT</p>
 
@@ -325,13 +326,14 @@ export default function BuildFSSPage() {
               : 'RINGKASAN & PREVIEW'}
           </span>
         </div>
-      </section>
+      </header>
 
-      <div className="build-steps card-effect-overlay" data-card-effect>
+      <div className="build-steps card-effect-overlay" data-card-effect role="group" aria-label="Tahapan Build Data FSS">
         <div
           className={`build-step ${
             currentStep === 1 ? 'active' : 'completed'
           }`}
+          aria-current={currentStep === 1 ? 'step' : undefined}
         >
           <span className="build-step-number">
             {currentStep === 1 ? '1' : <CheckCircle2 size={16} />}
@@ -349,6 +351,7 @@ export default function BuildFSSPage() {
           className={`build-step ${
             currentStep === 2 ? 'active' : ''
           }`}
+          aria-current={currentStep === 2 ? 'step' : undefined}
         >
           <span className="build-step-number">2</span>
 
@@ -476,8 +479,8 @@ export default function BuildFSSPage() {
                     <span>{formatFileSize(file.size)}</span>
                   </div>
 
-                  <span className="build-file-status">
-                    Dipilih
+                  <span className="process-badge">
+                    Belum diperiksa
                   </span>
 
                   <button
@@ -513,7 +516,7 @@ export default function BuildFSSPage() {
             >
               {isValidating ? 'Memeriksa file...' : 'Lanjut ke Preview'}
                 {isValidating ? (
-                  <RefreshCw size={17} className="spin" />
+                  <ProcessingIndicator />
                   ) : (
               <ArrowRight size={17} />
                 )}
@@ -532,7 +535,7 @@ export default function BuildFSSPage() {
                 <h2>Ringkasan file sumber</h2>
 
                 <p>
-                  Periksa daftar file sebelum backend melakukan validasi Excel.
+                  Tinjau tipe file dan hasil pemeriksaan header.
                 </p>
               </div>
             </div>
@@ -551,11 +554,7 @@ export default function BuildFSSPage() {
               <div className="build-summary-card card-effect-overlay" data-card-effect>
                 <span>Status header</span>
                 <strong
-                  className={
-                    validation?.valid
-                      ? 'build-file-status'
-                      : 'build-pending-status'
-                  }
+                  className={`process-badge ${validation ? (validation.valid ? 'completed' : 'failed') : ''}`}
                 >
                   {!validation
                     ? 'Belum diperiksa'
@@ -568,7 +567,7 @@ export default function BuildFSSPage() {
 
             <div className="build-list-heading">
               <div>
-                <h3>File yang akan diperiksa</h3>
+                 <h3>Status file sumber</h3>
                 <p>Daftar file yang dipilih sebelumnya.</p>
               </div>
             </div>
@@ -601,13 +600,7 @@ export default function BuildFSSPage() {
                     </div>
 
                     <span
-                      className={
-                        result
-                          ? result.valid
-                            ? 'build-file-status'
-                            : 'build-pending-status'
-                          : 'build-pending-status'
-                      }
+                      className={`process-badge ${result ? (result.valid ? 'completed' : 'failed') : ''}`}
                     >
                       {result
                         ? result.valid
@@ -651,12 +644,13 @@ export default function BuildFSSPage() {
               <input
                 id="fss-release-date"
                 type="date"
+                aria-describedby="fss-release-date-hint"
                 value={releaseDate}
                 onChange={(event) => setReleaseDate(event.target.value)}
                 disabled={isBuilding}
               />
 
-              <p>
+              <p id="fss-release-date-hint">
                 Tanggal ini akan digunakan untuk menentukan nama file output.
               </p>
             </div>
@@ -679,7 +673,7 @@ export default function BuildFSSPage() {
 
             {isPreviewing && (
               <div className="build-message" role="status">
-                <RefreshCw size={16} className="spin" />
+                <ProcessingIndicator size={16} />
                 <span>Sedang memproses dan mengambil preview data...</span>
               </div>
             )}
@@ -715,13 +709,13 @@ export default function BuildFSSPage() {
                   </div>
                 </div>
 
-                <div className="build-preview-table-wrap">
+                <TableRegion className="build-preview-table-wrap" label="Preview data master">
                   <table className="build-preview-table">
                     <thead>
                       <tr>
-                        <th>Tipe</th>
+                        <th scope="col">Tipe</th>
                         {previewData.columns.map((column, index) => (
-                          <th key={`${column}-${index}`}>{column}</th>
+                          <th key={`${column}-${index}`} scope="col">{column}</th>
                         ))}
                       </tr>
                     </thead>
@@ -734,7 +728,7 @@ export default function BuildFSSPage() {
                           </td>
 
                           {row.values.map((value, valueIndex) => (
-                            <td key={`${rowIndex}-${valueIndex}`}>
+                            <td key={`${rowIndex}-${valueIndex}`} className={typeof value === 'number' ? 'numeric-cell' : undefined}>
                               {value ?? '—'}
                             </td>
                           ))}
@@ -742,7 +736,7 @@ export default function BuildFSSPage() {
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </TableRegion>
 
                 <p className="build-preview-caption">
                   Preview menampilkan maksimal 5 baris Firm dan 5 baris Forecast.
@@ -769,7 +763,7 @@ export default function BuildFSSPage() {
             )}
 
             {buildSummary && (
-              <section className="build-upload-panel card-effect-overlay" data-card-effect>
+              <section className="build-upload-panel build-result card-effect-overlay" data-card-effect>
                 <div className="build-panel-heading">
                   <div className="build-file-icon">
                     <CheckCircle2 size={23} />
@@ -835,7 +829,7 @@ export default function BuildFSSPage() {
               }
             >
               {isBuilding ? 'Sedang membangun...' : 'Build FSS'}
-              <FileSpreadsheet size={17} />
+              {isBuilding ? <ProcessingIndicator /> : <FileSpreadsheet size={17} />}
             </button>
           </div>
 

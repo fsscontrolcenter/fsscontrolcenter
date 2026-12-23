@@ -23,7 +23,7 @@ export default function SummaryCard({
         <span className="card-effect-visual" aria-hidden="true" />
         <div className="stat-card-top">
           <div className={`stat-icon icon-${variant}`}>
-            <Icon size={20} />
+            <Icon size={20} aria-hidden="true" />
           </div>
 
           <span className="stat-tag">{tag}</span>

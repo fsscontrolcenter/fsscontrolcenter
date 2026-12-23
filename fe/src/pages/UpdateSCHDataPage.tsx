@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   FileSpreadsheet,
   FileUp,
-  RefreshCw,
   ShieldCheck,
   Eye,
   AlertTriangle,
@@ -20,6 +19,7 @@ import {
   type SCHValidationResponse,
 } from '../services/UpdateSchApi'
 import { startAppTask } from '../services/taskStatus'
+import ProcessingIndicator from '../components/ProcessingIndicator'
 import './UpdateSCHDataPage.css'
 
 const MAX_SCHEDULE_FILES = 20
@@ -236,35 +236,14 @@ export default function UpdateSCHDataPage() {
   }
 
   return (
-    <div className="update-sch-page">
-      <header className="update-sch-header">
+    <main className="page-content update-sch-page">
+      <header className="page-intro">
         <div>
-          <span className="update-sch-eyebrow">PENGOLAHAN WORKBOOK</span>
-          <h1>Update SCH Data</h1>
-          <p>Bandingkan Data FSS master dengan satu atau lebih workbook schedule yang kamu pilih.</p>
-        </div>
-        <div className="update-sch-header-icon">
-          <FileSpreadsheet size={26} />
+          <p className="eyebrow">WELDING DEPARTMENT</p>
+          <h1>Update Schedule DATA</h1>
+          <p className="page-description">Bandingkan Data FSS master dengan workbook schedule sebelum menerapkan pembaruan.</p>
         </div>
       </header>
-
-      <section className="update-sch-info card-effect-overlay" data-card-effect>
-        <ShieldCheck size={19} />
-        <div>
-          <strong>{reviewStage === 'validating' ? 'Backend sedang memvalidasi struktur workbook' : reviewStage === 'reconciling' ? 'Struktur valid — backend sedang memeriksa order dan konflik' : reviewStage === 'complete' ? 'Tinjauan backend selesai' : reviewStage === 'failed' ? 'Tinjauan gagal' : 'Menunggu Tinjau Pilihan'}</strong>
-          <span aria-live="polite">
-            {reviewStage === 'validating'
-              ? 'Memeriksa worksheet DATE, header 12 field, rentang data, dan formula helper.'
-              : reviewStage === 'reconciling'
-                ? 'Membandingkan identitas order master dengan workbook, memeriksa konflik, dan menghitung perubahan Firm/Forecast.'
-                : reviewStage === 'complete'
-                  ? 'Backend sudah menyelesaikan validasi dan rekonsiliasi. Jika seluruh file berstatus Siap, tekan Proses Update & Download untuk membuat ZIP.'
-                  : reviewStage === 'failed'
-                    ? 'Periksa pesan error di bawah ini. Belum ada workbook yang ditulis.'
-                    : 'Klik Tinjau Pilihan untuk menjalankan validasi dan rekonsiliasi backend. Tahap ini hanya membaca file dan belum membuat download.'}
-          </span>
-        </div>
-      </section>
 
       <section className="update-sch-section card-effect-overlay" data-card-effect>
         <div className="update-sch-section-heading">
@@ -274,9 +253,11 @@ export default function UpdateSCHDataPage() {
           </div>
         </div>
 
-        <label className={`update-sch-file-card card-effect-overlay update-sch-master-card ${masterFile ? 'is-selected' : ''}`} data-card-effect>
-          <input
-            type="file"
+        <label className={`update-sch-file-card card-effect-overlay ${masterFile ? 'is-selected' : ''}`} data-card-effect>
+           <input
+             className="native-file-input"
+             type="file"
+             aria-labelledby="schedule-master-picker"
             accept=".xlsx,.xlsm"
             disabled={isReviewing || isUpdating}
             onChange={(event) => handleMasterChange(event.target.files?.[0])}
@@ -289,7 +270,7 @@ export default function UpdateSCHDataPage() {
             <span>{masterFile ? 'File master dipilih' : 'Pilih workbook hasil Build Data FSS (.xlsx/.xlsm)'}</span>
             {masterFile && <small>{formatFileSize(masterFile.size)}</small>}
           </div>
-          <span className="update-sch-file-action">{masterFile ? 'Ganti file' : 'Pilih master'}</span>
+          <span className="update-sch-file-action" id="schedule-master-picker">{masterFile ? 'Ganti file master' : 'Pilih master'}</span>
         </label>
       </section>
 
@@ -303,8 +284,10 @@ export default function UpdateSCHDataPage() {
         </div>
 
         <label className={`update-sch-file-card card-effect-overlay ${selectedCount ? 'is-selected' : ''}`} data-card-effect>
-          <input
-            type="file"
+           <input
+             className="native-file-input"
+             type="file"
+             aria-labelledby="schedule-workbooks-picker"
             accept=".xlsx,.xlsm"
             multiple
             disabled={isReviewing || isUpdating}
@@ -318,7 +301,7 @@ export default function UpdateSCHDataPage() {
             <span>{selectedCount ? 'Klik untuk mengganti daftar file' : 'Bisa pilih 1 sampai 20 file sekaligus'}</span>
             <small>XLSX/XLSM · Maksimal 100 MB per file</small>
           </div>
-          <span className="update-sch-file-action">{selectedCount ? 'Ganti pilihan' : 'Pilih file'}</span>
+          <span className="update-sch-file-action" id="schedule-workbooks-picker">{selectedCount ? 'Ganti pilihan workbook schedule' : 'Pilih file schedule'}</span>
         </label>
 
         {files.length > 0 && (
@@ -362,14 +345,29 @@ export default function UpdateSCHDataPage() {
         <div className="update-sch-actions">
           <button
             type="button"
-            className="update-sch-primary-button"
+            className="primary-button"
             onClick={handleReview}
             disabled={!masterFile || selectedCount < 1 || selectedCount > MAX_SCHEDULE_FILES || isReviewing || isUpdating}
           >
-            {isReviewing ? <RefreshCw className="update-sch-spin" size={17} /> : <Eye size={17} />}
+            {isReviewing ? <ProcessingIndicator /> : <Eye size={17} />}
             {isReviewing ? 'Backend sedang memeriksa...' : 'Tinjau Pilihan'}
           </button>
           <span>{selectedCount} file dipilih · Maksimal {MAX_SCHEDULE_FILES} file. Tinjauan menjalankan validasi struktur dan rekonsiliasi backend.</span>
+        </div>
+
+        <div className={`update-sch-info card-effect-overlay ${reviewStage}`} data-card-effect>
+          <ShieldCheck size={17} aria-hidden="true" />
+          <div aria-live="polite">
+            {reviewStage === 'validating'
+              ? 'Memeriksa worksheet DATE, header 12 field, rentang data, dan formula helper.'
+              : reviewStage === 'reconciling'
+                ? 'Membandingkan order, memeriksa konflik, dan menghitung perubahan Firm/Forecast.'
+                : reviewStage === 'complete'
+                  ? 'Lihat hasil pemeriksaan di bawah.'
+                  : reviewStage === 'failed'
+                    ? 'Tinjauan gagal. Belum ada workbook yang ditulis.'
+                    : 'Tinjauan hanya membaca file. Unduhan tersedia setelah update berhasil.'}
+          </div>
         </div>
       </section>
 
@@ -393,7 +391,9 @@ export default function UpdateSCHDataPage() {
                     <strong>{file.label || `Workbook ${index + 1}`}</strong>
                     <span>{file.filename}</span>
                   </div>
-                  {file.valid ? <CheckCircle2 className="is-good" size={20} /> : <AlertCircle className="is-bad" size={20} />}
+                  <span className={`process-badge ${file.valid ? 'completed' : 'failed'}`}>
+                    {file.valid ? 'Valid' : 'Tidak valid'}
+                  </span>
                 </div>
                 <p className={file.valid ? 'update-sch-message' : 'update-sch-message is-bad'}>{file.message}</p>
 
@@ -459,14 +459,14 @@ export default function UpdateSCHDataPage() {
                         <div><span>Forecast lama</span><strong>{formatNumber(file.forecast_rows)}</strong></div>
                         <div><span>Baris ambigu</span><strong>{formatNumber(file.ambiguous_rows)}</strong></div>
                       </div>
-                      <div className="update-sch-recon-counts">
+                      <dl className="update-sch-recon-counts">
                         {COUNT_LABELS.map((label) => (
                           <div key={label}>
-                            <span>{label}</span>
-                            <strong>{formatNumber(counts[label])}</strong>
+                            <dt>{label}</dt>
+                            <dd>{formatNumber(counts[label])}</dd>
                           </div>
                         ))}
-                      </div>
+                      </dl>
                       <div className="update-sch-recon-extra">
                         <span>Firm baru murni (di luar transisi) <b>{formatNumber(file.reconciliation.firm_new_non_transition_count)}</b></span>
                         <span>Transisi Forecast → Firm <b>{formatNumber(file.reconciliation.transition_count)}</b></span>
@@ -522,17 +522,17 @@ export default function UpdateSCHDataPage() {
             </div>
             <button
               type="button"
-              className="update-sch-primary-button"
+              className="primary-button"
               onClick={handleUpdate}
               disabled={!canUpdate || isUpdating || isReviewing}
             >
-              {isUpdating ? <RefreshCw className="update-sch-spin" size={17} /> : <Download size={17} />}
+              {isUpdating ? <ProcessingIndicator /> : <Download size={17} />}
               {isUpdating ? `Memproses ${selectedCount} workbook...` : 'Proses Update & Download'}
             </button>
           </div>
           <p className="update-sch-readonly-note">{preview.note}</p>
         </section>
       )}
-    </div>
+    </main>
   )
 }

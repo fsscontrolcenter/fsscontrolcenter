@@ -14,6 +14,10 @@ from app.services.fss_builder import (
     validate_fss_upload,
     FSSBuildError,
 )
+from app.services.fss_build_history import (
+    list_fss_build_history,
+    record_fss_build,
+)
 from app.services.upload_storage import save_upload_to_temp
 from io import BytesIO
 from pathlib import Path
@@ -69,6 +73,11 @@ def health_check():
         "message": "Backend lokal aktif.",
         "version": "0.1.0",
     }
+
+
+@app.get("/api/fss/build-history")
+def get_fss_build_history(limit: int = 24):
+    return {"items": list_fss_build_history(limit)}
 
 
 # ============================================================
@@ -280,6 +289,10 @@ async def build_fss_endpoint(
             files=uploaded_files,
             release_date=release_date,
         )
+        try:
+            record_fss_build(summary)
+        except Exception:
+            logger.exception("Gagal menyimpan riwayat ringkas Build Data FSS")
 
         # Metadata ringkas dikirim melalui response header.
         public_summary = {
@@ -296,6 +309,8 @@ async def build_fss_endpoint(
             "forecast_rows_after_filter": (
                 summary["forecast_rows_after_filter"]
             ),
+            "firm_order_quantity": summary["firm_order_quantity"],
+            "forecast_order_quantity": summary["forecast_order_quantity"],
             "total_rows": summary["total_rows"],
             "duplicate_rows_warned": (
                 summary["duplicate_rows_warned"]

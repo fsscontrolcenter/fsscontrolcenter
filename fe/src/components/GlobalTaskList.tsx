@@ -1,5 +1,6 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
-import { CheckCircle2, RefreshCw, Server } from 'lucide-react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { CheckCircle2, CircleAlert, X } from 'lucide-react'
+import ProcessingIndicator from './ProcessingIndicator'
 import {
   dismissAppTask,
   getTaskStatusSnapshot,
@@ -24,6 +25,8 @@ export default function GlobalTaskList() {
     (item) => item.status === 'running',
   )
   const [clockNow, setClockNow] = useState(0)
+  const listRef = useRef<HTMLDivElement>(null)
+  const hasTasks = tasks.length > 0
 
   useEffect(() => {
     if (!hasRunningTasks) return
@@ -31,36 +34,67 @@ export default function GlobalTaskList() {
     return () => window.clearInterval(interval)
   }, [hasRunningTasks])
 
-  if (tasks.length === 0) return null
+  useEffect(() => {
+    const list = listRef.current
+    if (hasTasks && typeof list?.showPopover === 'function' && !list.matches(':popover-open')) {
+      list.showPopover()
+    }
+  }, [hasTasks])
+
+  if (!hasTasks) return null
+
+  const visibleTasks = [
+    ...tasks.filter((task) => task.status === 'running'),
+    ...tasks.filter((task) => task.status !== 'running'),
+  ]
 
   return (
-    <div className="global-task-list">
-      {tasks.map((task) => (
+    <div
+      ref={listRef}
+      className="global-task-list"
+      popover="manual"
+      role="region"
+      aria-label="Notifikasi proses"
+      tabIndex={0}
+    >
+      {visibleTasks.map((task) => (
         <section
           key={task.id}
           className={`global-task-banner ${task.status}`}
-          role="status"
-          aria-live="polite"
         >
-          <div className="global-task-indicator">
+          <div className="global-task-indicator" aria-hidden="true">
             {task.status === 'running' ? (
-              <RefreshCw className="spin" size={18} />
+              <ProcessingIndicator size={18} />
             ) : task.status === 'completed' ? (
-              <CheckCircle2 size={18} />
+              <CheckCircle2 size={17} />
             ) : (
-              <Server size={18} />
+              <CircleAlert size={17} />
             )}
           </div>
           <div className="global-task-copy">
-            <strong>{task.feature}: {task.status === 'running' ? task.stage : task.message}</strong>
+            <strong role="status">{task.feature}: {task.status === 'running' ? task.stage : task.message}</strong>
             <span>
               {task.status === 'running'
                 ? `Sedang berjalan · ${formatTaskDuration(((clockNow || task.startedAt) - task.startedAt) / 1000)}`
-                : `Durasi ${formatTaskDuration(((task.endedAt ?? clockNow) - task.startedAt) / 1000)}`}
+                : `${task.status === 'completed' ? 'Selesai' : 'Gagal'} · ${formatTaskDuration(((task.endedAt ?? clockNow) - task.startedAt) / 1000)}`}
             </span>
           </div>
           {task.status !== 'running' && (
-            <button type="button" aria-label="Tutup status proses" onClick={() => dismissAppTask(task.id)}>×</button>
+            <button
+              type="button"
+              aria-label={`Tutup status ${task.feature}`}
+              onClick={(event) => {
+                if (event.currentTarget.matches(':focus-visible')) {
+                  const focusTarget = tasks.length > 1
+                    ? listRef.current
+                    : document.querySelector<HTMLElement>('#primary-sidebar [aria-current="page"]')
+                  focusTarget?.focus({ preventScroll: true })
+                }
+                dismissAppTask(task.id)
+              }}
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
           )}
         </section>
       ))}

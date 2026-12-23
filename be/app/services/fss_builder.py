@@ -557,6 +557,15 @@ def _prepare_fss_rows(
     return firm_rows, forecast_rows, metadata
 
 
+def _sum_order_quantity(rows: list[dict[str, Any]]) -> int | float:
+    total = 0.0
+    for row in rows:
+        value = row.get("Order Quantity")
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            total += float(value)
+    return int(total) if total.is_integer() else round(total, 4)
+
+
 def build_fss(files: list[tuple[str, bytes | Path]], release_date: str) -> tuple[bytes, dict[str, Any]]:
     """Build an .xlsx workbook from uploaded (filename, bytes or Path) pairs.
 
@@ -626,6 +635,8 @@ def build_fss(files: list[tuple[str, bytes | Path]], release_date: str) -> tuple
         "forecast_rows_before_filter": metadata["before_forecast"],
         "forecast_rows_removed": len(removed_rows),
         "forecast_rows_after_filter": len(forecast_rows),
+        "firm_order_quantity": _sum_order_quantity(firm_rows),
+        "forecast_order_quantity": _sum_order_quantity(forecast_rows),
         "total_rows": len(combined),
         "firm_periods_filled": metadata["filled_firm"],
         "forecast_periods_filled": metadata["filled_forecast"],

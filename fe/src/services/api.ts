@@ -39,9 +39,23 @@ export type FSSBuildSummary = {
   forecast_rows_before_filter: number
   forecast_rows_removed: number
   forecast_rows_after_filter: number
+  firm_order_quantity: number
+  forecast_order_quantity: number
   total_rows: number
   duplicate_rows_warned: number
   warning_count: number
+}
+
+export type FSSBuildHistoryItem = {
+  id: number
+  builtAt: string
+  weekStart: string
+  releaseDate: string
+  filename: string
+  firmRows: number
+  forecastRows: number
+  firmOrderQuantity: number
+  forecastOrderQuantity: number
 }
 
 export type FSSPreviewRow = {
@@ -85,6 +99,23 @@ export async function getBackendHealth(signal?: AbortSignal): Promise<BackendHea
   } catch {
     return null
   }
+}
+
+export async function getFSSBuildHistory(
+  limit = 12,
+  signal?: AbortSignal,
+): Promise<FSSBuildHistoryItem[]> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/fss/build-history?limit=${limit}`,
+    { signal },
+  )
+
+  if (!response.ok) {
+    throw new Error(await getErrorMessage(response))
+  }
+
+  const payload = await response.json() as { items: FSSBuildHistoryItem[] }
+  return payload.items
 }
 
 export async function validateFSSFiles(

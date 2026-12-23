@@ -34,7 +34,7 @@ export default function SettingsPage({ isBackendOnline }: { isBackendOnline: boo
 
   return (
     <main className="page-content settings-page">
-      <section className="page-intro">
+      <header className="page-intro">
         <div>
           <p className="eyebrow">WELDING DEPARTMENT</p>
 
@@ -44,7 +44,7 @@ export default function SettingsPage({ isBackendOnline }: { isBackendOnline: boo
             Kelola preferensi proses dan informasi aplikasi lokal.
           </p>
         </div>
-      </section>
+      </header>
 
       <section className="settings-notice card-effect-overlay" data-card-effect>
         <Info size={19} />
@@ -79,14 +79,14 @@ export default function SettingsPage({ isBackendOnline }: { isBackendOnline: boo
               Worksheet default
             </label>
 
-            <p>
-              Worksheet yang dipilih secara awal saat halaman
-              Update Schedule dibuka.
+            <p id="default-sheet-hint">
+              Pilihan worksheet pada tampilan pengaturan ini.
             </p>
           </div>
 
           <select
             id="default-sheet"
+            aria-describedby="default-sheet-hint"
             className="settings-select"
             value={targetSheet}
             onChange={(event) => {
@@ -104,7 +104,7 @@ export default function SettingsPage({ isBackendOnline }: { isBackendOnline: boo
 
         <div className="settings-field">
           <div className="settings-field-copy">
-            <label>Mode pembaruan</label>
+            <strong>Mode pembaruan</strong>
 
             <p>
               Mode lengkap direkomendasikan untuk memastikan kalkulasi
