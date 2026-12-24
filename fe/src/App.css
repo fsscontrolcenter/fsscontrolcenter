@@ -915,6 +915,10 @@
   box-shadow: var(--glass-rim), var(--shadow-workspace);
 }
 
+.dashboard-page > .qty-chart-panel + section {
+  margin-top: var(--space-8);
+}
+
 .qty-chart-heading {
   display: flex;
   align-items: flex-start;
@@ -924,8 +928,30 @@
   margin-bottom: 18px;
 }
 
-.qty-chart-heading .eyebrow {
+.qty-chart-kicker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 6px;
+}
+
+.qty-chart-kicker .eyebrow {
+  margin-bottom: 0;
+}
+
+.qty-chart-demo-badge {
+  padding: 2px 7px;
+  border: 1px solid #f1bf9c;
+  border-radius: 999px;
+  background: var(--color-primary-soft);
+  color: var(--color-primary-ink);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .qty-chart-heading h2 {
@@ -1005,9 +1031,14 @@
 }
 
 .qty-chart-error {
+  min-block-size: 0;
+  justify-content: flex-start;
+  margin-bottom: 14px;
+  padding: 10px 12px;
   border-color: #f3c3c0;
   background: var(--color-danger-soft);
   color: var(--color-danger);
+  text-align: start;
 }
 
 .qty-chart-retry {
@@ -1044,6 +1075,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   gap: 10px;
   min-inline-size: 560px;
+  padding-inline: 16px;
 }
 
 .qty-chart-y-axis {
@@ -1126,12 +1158,117 @@
   pointer-events: auto;
 }
 
+.qty-chart-dot::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+}
+
+.qty-chart-dot:hover {
+  z-index: 4;
+}
+
 .qty-chart-dot.firm {
   background: #f47721;
 }
 
 .qty-chart-dot.forecast {
   background: #5a6c82;
+}
+
+.qty-chart-tooltip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 12px);
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 8px;
+  background: #263140;
+  color: #fff;
+  box-shadow: 0 6px 18px rgb(17 24 39 / 26%);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate(-50%, 4px);
+}
+
+.qty-chart-tooltip strong {
+  color: #ffd2b0;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.qty-chart-tooltip::after {
+  content: '';
+  position: absolute;
+  top: calc(100% - 1px);
+  left: 50%;
+  border: 5px solid transparent;
+  border-top-color: #263140;
+  transform: translateX(-50%);
+}
+
+.qty-chart-dot.edge-start .qty-chart-tooltip {
+  left: -4px;
+  transform: translate(0, 4px);
+}
+
+.qty-chart-dot.edge-start .qty-chart-tooltip::after {
+  left: 12px;
+  transform: none;
+}
+
+.qty-chart-dot.edge-end .qty-chart-tooltip {
+  left: auto;
+  right: -4px;
+  transform: translate(0, 4px);
+}
+
+.qty-chart-dot.edge-end .qty-chart-tooltip::after {
+  left: auto;
+  right: 12px;
+  transform: none;
+}
+
+.qty-chart-dot.tooltip-below .qty-chart-tooltip {
+  bottom: auto;
+  top: calc(100% + 12px);
+  transform: translate(-50%, -4px);
+}
+
+.qty-chart-dot.tooltip-below .qty-chart-tooltip::after {
+  top: auto;
+  bottom: calc(100% - 1px);
+  border-top-color: transparent;
+  border-bottom-color: #263140;
+}
+
+.qty-chart-dot.tooltip-below.edge-start .qty-chart-tooltip,
+.qty-chart-dot.tooltip-below.edge-end .qty-chart-tooltip {
+  transform: translate(0, -4px);
+}
+
+.qty-chart-dot:hover .qty-chart-tooltip,
+.qty-chart-dot:focus-visible .qty-chart-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
+.qty-chart-dot.edge-start:hover .qty-chart-tooltip,
+.qty-chart-dot.edge-start:focus-visible .qty-chart-tooltip,
+.qty-chart-dot.edge-end:hover .qty-chart-tooltip,
+.qty-chart-dot.edge-end:focus-visible .qty-chart-tooltip {
+  transform: translate(0, 0);
 }
 
 .qty-chart-x-axis {
@@ -1160,22 +1297,25 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .qty-chart-line {
-    stroke-dasharray: 1;
-    stroke-dashoffset: 1;
-    animation: qty-line-draw 560ms cubic-bezier(0.22, 0.72, 0.25, 1) forwards;
+    opacity: 0;
+    animation: qty-line-fade 360ms ease-out forwards;
   }
 
   .qty-chart-area {
     opacity: 0;
-    animation: qty-area-fade 520ms ease-out 140ms forwards;
+    animation: qty-area-fade 520ms ease-out 100ms forwards;
   }
 
   .qty-chart-dot {
     animation: qty-dot-in 280ms ease-out both;
   }
 
-  @keyframes qty-line-draw {
-    to { stroke-dashoffset: 0; }
+  .qty-chart-tooltip {
+    transition: opacity 140ms ease, transform 140ms ease, visibility 140ms;
+  }
+
+  @keyframes qty-line-fade {
+    to { opacity: 1; }
   }
 
   @keyframes qty-area-fade {

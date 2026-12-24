@@ -14,7 +14,7 @@ Paket ini menyiapkan pola deployment berikut:
 - `launcher/main.py`: launcher Windows; menjalankan API di `127.0.0.1:8000`, menyajikan frontend di `127.0.0.1:5173`, dan meneruskan `/api/*` ke FastAPI.
 - `launcher/build_windows.bat`: build frontend dan paket EXE dengan PyInstaller.
 - `.github/workflows/pages.yml`: deploy halaman download GitHub Pages.
-- `.github/workflows/release-windows.yml`: build dan publish ZIP Windows saat tag `v*` dibuat.
+- `.github/workflows/release-windows.yml`: build dan publish ZIP Windows otomatis dari branch `main` ke release `launcher-latest`.
 - `site/index.html`: halaman awal GitHub Pages.
 - `.gitignore`: mengecualikan database lokal, file Excel operasional, environment, dan cache.
 
@@ -57,7 +57,7 @@ git tag v0.1.0
 git push organization v0.1.0
 ```
 
-Tag akan memicu workflow build Windows. Setelah workflow selesai, ZIP akan tersedia di GitHub Releases dan tombol download pada halaman Pages akan mengarah ke release terbaru.
+Push ke branch `main` akan memicu workflow build Windows. Setelah workflow selesai, ZIP terbaru tersedia di release `launcher-latest` dan tombol download pada halaman Pages selalu mengarah ke build tersebut. Workflow juga dapat dijalankan manual lewat tab Actions.
 
 ## Penting: repository organization
 

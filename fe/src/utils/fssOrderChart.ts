@@ -71,3 +71,41 @@ export function formatCompactOrderQuantity(value: number): string {
   }
   return formatOrderQuantity(value)
 }
+
+const DEMO_FIRM_ORDER_QUANTITIES = [
+  148000, 152500, 165000, 160000, 174500, 182000, 178500, 196000,
+]
+const DEMO_FORECAST_ORDER_QUANTITIES = [
+  61000, 64500, 62800, 68200, 70500, 69200, 73800, 76500,
+]
+
+export function getDemoOrderQuantityHistory(
+  referenceDate: Date = new Date(),
+): OrderQuantityBuildPoint[] {
+  if (!Number.isFinite(referenceDate.getTime())) return []
+  const today = new Date(Date.UTC(
+    referenceDate.getUTCFullYear(),
+    referenceDate.getUTCMonth(),
+    referenceDate.getUTCDate(),
+  ))
+  const dayOffset = (today.getUTCDay() + 6) % 7
+  const latestMonday = new Date(today)
+  latestMonday.setUTCDate(today.getUTCDate() - dayOffset)
+
+  return DEMO_FIRM_ORDER_QUANTITIES.map((firm, index) => {
+    const weekStartDate = new Date(latestMonday)
+    weekStartDate.setUTCDate(
+      latestMonday.getUTCDate() - (DEMO_FIRM_ORDER_QUANTITIES.length - 1 - index) * 7,
+    )
+    const builtAtDate = new Date(weekStartDate)
+    builtAtDate.setUTCDate(weekStartDate.getUTCDate() + 2)
+    builtAtDate.setUTCHours(2, 0, 0, 0)
+    return {
+      id: index + 1,
+      weekStart: weekStartDate.toISOString().slice(0, 10),
+      builtAt: builtAtDate.toISOString(),
+      firmOrderQuantity: firm,
+      forecastOrderQuantity: DEMO_FORECAST_ORDER_QUANTITIES[index] ?? 0,
+    }
+  })
+}

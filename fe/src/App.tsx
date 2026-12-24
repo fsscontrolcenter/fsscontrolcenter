@@ -134,6 +134,8 @@ function DashboardPage({
         </div>
       </header>
 
+      <FSSOrderChart active={isActive} />
+
       {/* Kartu dibuat otomatis berdasarkan data dashboardStats. */}
       <section aria-labelledby="dashboard-status-title">
         <div className="section-heading">
@@ -153,8 +155,6 @@ function DashboardPage({
           ))}
         </div>
       </section>
-
-      <FSSOrderChart active={isActive} />
 
       <section className="work-section">
         <div className="section-heading">

@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import {
   formatOrderQuantity,
+  getDemoOrderQuantityHistory,
   getWeeklyOrderQuantitySeries,
 } from '../src/utils/fssOrderChart.ts'
 
@@ -64,4 +65,24 @@ test('weekly order quantity keeps only the requested recent weeks', () => {
 test('order quantity display keeps Indonesian thousands separators', () => {
   assert.equal(formatOrderQuantity(1250.5), '1.250,5')
   assert.equal(formatOrderQuantity(0), '0')
+})
+
+test('demo order quantity history fills eight recent weeks with a rising trend', () => {
+  const demo = getDemoOrderQuantityHistory(new Date('2026-12-24T12:00:00Z'))
+  const series = getWeeklyOrderQuantitySeries(demo)
+
+  assert.deepEqual(demo.map((item) => item.weekStart), [
+    '2026-11-02',
+    '2026-11-09',
+    '2026-11-16',
+    '2026-11-23',
+    '2026-11-30',
+    '2026-12-07',
+    '2026-12-14',
+    '2026-12-21',
+  ])
+  assert.equal(series.length, 8)
+  assert.ok(series.every((item) => item.firm > item.forecast && item.firm > 0))
+  assert.ok(series[7].firm > series[0].firm)
+  assert.ok(series[7].total > series[0].total)
 })

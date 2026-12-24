@@ -1,11 +1,13 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { CircleAlert, TrendingUp } from 'lucide-react'
+import { CircleAlert } from 'lucide-react'
 import ProcessingIndicator from './ProcessingIndicator'
-import { getFSSBuildHistory, type FSSBuildHistoryItem } from '../services/api'
+import { getFSSBuildHistory } from '../services/api'
 import {
   formatCompactOrderQuantity,
   formatOrderQuantity,
+  getDemoOrderQuantityHistory,
   getWeeklyOrderQuantitySeries,
+  type OrderQuantityBuildPoint,
 } from '../utils/fssOrderChart'
 
 const CHART_WEEKS = 8
@@ -13,7 +15,8 @@ const AXIS_RATIOS = [1, 0.75, 0.5, 0.25, 0]
 const GRID_LINES = [0, 1, 2, 3]
 
 export default function FSSOrderChart({ active }: { active: boolean }) {
-  const [history, setHistory] = useState<FSSBuildHistoryItem[]>([])
+  const [history, setHistory] = useState<OrderQuantityBuildPoint[]>([])
+  const [usingDemoData, setUsingDemoData] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
@@ -31,15 +34,23 @@ export default function FSSOrderChart({ active }: { active: boolean }) {
     getFSSBuildHistory(12, controller.signal)
       .then((items) => {
         if (controller.signal.aborted) return
+        const hasRealTrend = getWeeklyOrderQuantitySeries(items, CHART_WEEKS).length > 1
         setError('')
-        setHistory(items)
+        setUsingDemoData(!hasRealTrend)
+        setHistory(hasRealTrend ? items : getDemoOrderQuantityHistory())
       })
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return
         setError(
-          reason instanceof Error
-            ? reason.message
-            : 'Gagal memuat riwayat Qty Order FSS.',
+          reason instanceof TypeError
+            ? 'Backend belum terhubung. Menampilkan data contoh.'
+            : reason instanceof Error
+              ? reason.message
+              : 'Gagal memuat riwayat Qty Order FSS.',
+        )
+        setUsingDemoData(true)
+        setHistory((current) =>
+          current.length > 0 ? current : getDemoOrderQuantityHistory(),
         )
       })
       .finally(() => {
@@ -55,8 +66,25 @@ export default function FSSOrderChart({ active }: { active: boolean }) {
     1,
     ...series.flatMap((item) => [item.firm, item.forecast]),
   )
-  const axisX = (index: number) => ((index + 0.5) / series.length) * 100
+  const axisX = (index: number) => series.length <= 1
+    ? 50
+    : (index / (series.length - 1)) * 100
   const axisY = (value: number) => 100 - (value / chartMax) * 100
+  const axisLabelStyle = (index: number) => {
+    if (series.length < 2) return { left: '50%' }
+    if (index === 0) return { left: '0%', transform: 'translate(0, -50%)' }
+    if (index === series.length - 1) {
+      return { left: '100%', transform: 'translate(-100%, -50%)' }
+    }
+    return { left: `${axisX(index)}%` }
+  }
+  const pointClass = (kind: 'firm' | 'forecast', value: number, index: number) => {
+    const classes = ['qty-chart-dot', kind]
+    if (series.length > 1 && index === 0) classes.push('edge-start')
+    if (series.length > 1 && index === series.length - 1) classes.push('edge-end')
+    if (axisY(value) < 24) classes.push('tooltip-below')
+    return classes.join(' ')
+  }
   const toPath = (points: Array<{ x: number; y: number }>) => points
     .map((point, index) =>
       `${index === 0 ? 'M' : 'L'} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`,
@@ -89,7 +117,12 @@ export default function FSSOrderChart({ active }: { active: boolean }) {
     >
       <div className="qty-chart-heading">
         <div>
-          <p className="eyebrow">RINGKASAN MINGGUAN</p>
+          <div className="qty-chart-kicker">
+            <p className="eyebrow">RINGKASAN MINGGUAN</p>
+            {usingDemoData && (
+              <span className="qty-chart-demo-badge">Data contoh</span>
+            )}
+          </div>
           <h2 id="qty-chart-title">Qty Order FSS</h2>
           <p>
             Total Order Quantity Firm dan Forecast dari build terbaru setiap minggu.
@@ -122,7 +155,7 @@ export default function FSSOrderChart({ active }: { active: boolean }) {
         </div>
       )}
 
-      {error && series.length === 0 && (
+      {error && (
         <div className="qty-chart-state qty-chart-error" role="alert">
           <CircleAlert size={18} aria-hidden="true" />
           <span>{error}</span>
@@ -131,18 +164,12 @@ export default function FSSOrderChart({ active }: { active: boolean }) {
             className="qty-chart-retry"
             onClick={() => {
               setIsLoading(true)
+              setError('')
               setReloadKey((value) => value + 1)
             }}
           >
             Coba lagi
           </button>
-        </div>
-      )}
-
-      {!isLoading && !error && series.length === 0 && (
-        <div className="qty-chart-state">
-          <TrendingUp size={19} aria-hidden="true" />
-          <span>Belum ada riwayat Build FSS. Grafik terisi setelah build pertama berhasil.</span>
         </div>
       )}
 
@@ -213,15 +240,23 @@ export default function FSSOrderChart({ active }: { active: boolean }) {
                   {series.map((item, index) => (
                     <Fragment key={item.weekStart}>
                       <span
-                        className="qty-chart-dot forecast"
+                        className={pointClass('forecast', item.forecast, index)}
                         style={{ left: `${axisX(index)}%`, top: `${axisY(item.forecast)}%` }}
-                        title={`${item.label} · Forecast: ${formatOrderQuantity(item.forecast)}`}
-                      />
+                      >
+                        <span className="qty-chart-tooltip">
+                          {item.label} · Forecast
+                          <strong>{formatOrderQuantity(item.forecast)}</strong>
+                        </span>
+                      </span>
                       <span
-                        className="qty-chart-dot firm"
+                        className={pointClass('firm', item.firm, index)}
                         style={{ left: `${axisX(index)}%`, top: `${axisY(item.firm)}%` }}
-                        title={`${item.label} · Firm: ${formatOrderQuantity(item.firm)}`}
-                      />
+                      >
+                        <span className="qty-chart-tooltip">
+                          {item.label} · Firm
+                          <strong>{formatOrderQuantity(item.firm)}</strong>
+                        </span>
+                      </span>
                     </Fragment>
                   ))}
                 </div>
@@ -230,7 +265,7 @@ export default function FSSOrderChart({ active }: { active: boolean }) {
                   {series.map((item, index) => (
                     <span
                       key={item.weekStart}
-                      style={{ left: `${axisX(index)}%` }}
+                      style={axisLabelStyle(index)}
                     >
                       {item.label}
                     </span>
@@ -241,8 +276,9 @@ export default function FSSOrderChart({ active }: { active: boolean }) {
           </div>
 
           <p className="qty-chart-caption">
-            Data diambil dari setiap Build FSS yang berhasil. Jika build diulang pada
-            minggu yang sama, nilai build terbaru yang ditampilkan.
+            {usingDemoData
+              ? 'Grafik memakai data contoh karena riwayat mingguan Build FSS belum tersedia. Data asli otomatis tampil setelah ada minimal dua minggu build.'
+              : 'Data diambil dari setiap Build FSS yang berhasil. Jika build diulang pada minggu yang sama, nilai build terbaru yang ditampilkan.'}
           </p>
         </>
       )}

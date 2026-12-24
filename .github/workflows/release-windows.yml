@@ -2,8 +2,13 @@ name: Build Windows Launcher
 
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
+    paths:
+      - "be/**"
+      - "fe/**"
+      - "launcher/**"
+      - ".github/workflows/release-windows.yml"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -50,7 +55,12 @@ jobs:
         shell: pwsh
         run: Compress-Archive -Path "dist/FSSControlCenter/*" -DestinationPath "dist/FSS-Control-Center-Windows.zip" -Force
 
-      - name: Publish release
+      - name: Publish rolling launcher release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: launcher-latest
+          name: FSS Control Center Launcher (Terbaru)
+          body: Build otomatis dari branch main terbaru.
           files: dist/FSS-Control-Center-Windows.zip
+          overwrite_files: true
+          make_latest: true
